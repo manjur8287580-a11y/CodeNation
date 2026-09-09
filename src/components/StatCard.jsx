@@ -22,30 +22,46 @@ export default function StatCard({
 }) {
   const toneClass = tone ? `stat-value--${tone}` : ''
 
-  /* If an onClick is given, render a real <button> so it is keyboard
-     accessible; otherwise a plain <div>. */
   const Wrapper = onClick ? 'button' : 'div'
 
   return (
     <Wrapper
       type={onClick ? 'button' : undefined}
       onClick={onClick}
-      className={`card-tight ${onClick ? 'card-interactive' : ''} text-left w-full`}
+      className={`group relative overflow-hidden rounded border border-[var(--line)] bg-[var(--navy-900)] p-3.5 sm:p-4 text-left w-full transition-all duration-150 ${
+        onClick
+          ? 'cursor-pointer hover:border-[var(--ice-dim)] hover:bg-[var(--navy-850)] hover:shadow-[0_4px_16px_rgba(0,0,0,0.3)]'
+          : ''
+      }`}
     >
-      <div className="flex items-start justify-between gap-3">
-        <span className="eyebrow">{label}</span>
+      <div className="flex items-center justify-between gap-2">
+        <span className="eyebrow tracking-wider text-[9.5px] text-low group-hover:text-mid transition-colors">
+          {label}
+        </span>
         {Icon && (
-          <Icon
-            size={16}
-            strokeWidth={1.75}
-            className={pulse ? 'pulse text-[var(--red)]' : 'text-[var(--ice-dim)]'}
-          />
+          <div
+            className={`flex h-6 w-6 shrink-0 items-center justify-center rounded border border-[var(--line)] bg-[var(--navy-850)] ${
+              pulse ? 'border-[var(--red)]/40 bg-[var(--red)]/15 text-[var(--red)]' : 'text-[var(--ice)]'
+            }`}
+          >
+            <Icon
+              size={13}
+              strokeWidth={2}
+              className={pulse ? 'pulse' : ''}
+            />
+          </div>
         )}
       </div>
 
-      <div className={`stat-value ${toneClass}`}>{value}</div>
+      <div className={`stat-value mt-2 text-[26px] sm:text-[30px] font-bold tracking-tight ${toneClass}`}>
+        {value}
+      </div>
 
-      {hint && <div className="text-[11px] text-low mt-1 leading-snug">{hint}</div>}
+      {hint && (
+        <div className="mt-1.5 flex items-center gap-1.5 text-[10.5px] text-low leading-snug truncate">
+          <span className="truncate">{hint}</span>
+        </div>
+      )}
     </Wrapper>
   )
 }

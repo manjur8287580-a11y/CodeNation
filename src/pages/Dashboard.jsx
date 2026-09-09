@@ -29,6 +29,7 @@ import {
   Wrench,
 } from 'lucide-react'
 
+import DetailDrawer from '../components/DetailDrawer'
 import Badge from '../components/Badge'
 import DataTable from '../components/DataTable'
 import HorizontalBarChart from '../components/HorizontalBarChart'
@@ -84,6 +85,7 @@ export default function Dashboard({ goTo }) {
 
   const [alertFilter, setAlertFilter] = useState('CRITICAL') // 'ALL' | 'CRITICAL' | 'WARNING'
   const [selectedExpeditionId, setSelectedExpeditionId] = useState(null)
+  const [drawerExpedition, setDrawerExpedition] = useState(null)
   const [auditFilter, setAuditFilter] = useState('ALL') // 'ALL' | 'EMERGENCY' | 'INVENTORY' | 'CARGO' | 'ASSETS'
 
   const activeExpeditions = useMemo(
@@ -196,22 +198,49 @@ export default function Dashboard({ goTo }) {
   return (
     <div className="space-y-6">
       {/* ============================================================
+          0. HERO HEADER — POLAR OPERATIONS CENTER
+          ============================================================ */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-[var(--line)] pb-4">
+        <div>
+          <div className="flex items-center gap-2.5">
+            <h2 className="font-display text-[20px] sm:text-[24px] font-bold uppercase tracking-[0.06em] text-hi">
+              Polar Operations Center
+            </h2>
+            <span className="hidden sm:inline-flex items-center gap-1 rounded border border-[var(--green)]/30 bg-[var(--green)]/10 px-2 py-0.5 text-[9.5px] font-mono font-bold text-[var(--green)]">
+              <span className="h-1.5 w-1.5 rounded-full bg-[var(--green)] animate-pulse" />
+              LIVE TELEMETRY
+            </span>
+          </div>
+          <p className="text-[12px] text-low mt-0.5">
+            Mission readiness, personnel, logistics and environmental awareness across Antarctic and Arctic stations
+          </p>
+        </div>
+
+        <div className="flex items-center gap-2 self-start sm:self-auto">
+          <div className="flex items-center gap-1.5 rounded border border-[var(--line)] bg-[var(--navy-900)] px-2.5 py-1 text-[11px] font-mono text-mid">
+            <Radio size={12} className="text-[var(--ice)]" />
+            <span>Maitri · Bharati · Himadri</span>
+          </div>
+        </div>
+      </div>
+
+      {/* ============================================================
           1. ACTIVE EMERGENCY STRIP
-          Only rendered when active incidents exist.
+          Dominates visually when open incidents exist.
           ============================================================ */}
       {openIncidents.length > 0 && (
-        <div className="alert-strip">
-          <Siren size={20} strokeWidth={2.2} className="pulse mt-0.5 shrink-0 text-[var(--red)]" />
+        <div className="alert-strip relative overflow-hidden shadow-[0_4px_24px_rgba(239,68,68,0.15)]">
+          <Siren size={22} strokeWidth={2.2} className="pulse mt-0.5 shrink-0 text-[var(--red)]" />
           <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-2">
-              <span className="font-display text-[13.5px] font-bold uppercase tracking-[0.08em] text-[var(--red)]">
-                {openIncidents.length} Critical Incident{openIncidents.length === 1 ? '' : 's'} Active
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-display text-[14px] font-bold uppercase tracking-[0.08em] text-[var(--red)]">
+                ⚠ {openIncidents.length} Critical Incident{openIncidents.length === 1 ? '' : 's'} Active
               </span>
-              <span className="rounded bg-[var(--red)]/20 px-1.5 py-0.5 text-[10px] font-bold text-[var(--red)]">
-                IMMEDIATE RESPONSE REQUIRED
+              <span className="rounded bg-[var(--red)] px-2 py-0.5 font-mono text-[9.5px] font-bold uppercase text-white shadow-sm">
+                Immediate Response Required
               </span>
             </div>
-            <div className="mt-1 text-[12.5px] text-mid">
+            <div className="mt-1 text-[12px] text-mid leading-relaxed">
               {openIncidents
                 .slice(0, 2)
                 .map(
@@ -224,7 +253,7 @@ export default function Dashboard({ goTo }) {
           </div>
           <button
             type="button"
-            className="btn btn--alert btn--sm shrink-0"
+            className="btn btn--alert btn--sm shrink-0 font-bold uppercase tracking-wider"
             onClick={() => goTo('emergency')}
           >
             Deploy Response
@@ -233,9 +262,54 @@ export default function Dashboard({ goTo }) {
       )}
 
       {/* ============================================================
-          2. EXECUTIVE METRICS DECK (6 STAT CARDS)
+          2. MISSION KPI STRIP (INTERACTIVE METRIC DECK)
           ============================================================ */}
       <div className="grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-3 xl:grid-cols-6">
+        <StatCard
+          label="Active Expeditions"
+          value={stats.expeditionsActive}
+          hint={`${stats.expeditionsPlanning} planning · ${stats.expeditionsTotal} total`}
+          icon={Compass}
+          onClick={() => goTo('expeditions')}
+        />
+        <StatCard
+          label="Personnel Deployed"
+          value={stats.personnelDeployed}
+          hint={`${stats.personnelInTransit} in transit · ${stats.personnelTotal} roster`}
+          icon={Users}
+          onClick={() => goTo('personnel', { filter: 'ACTIVE' })}
+        />
+        <StatCard
+          label="Cargo In Transit"
+          value={stats.cargoInTransit}
+          hint={`${stats.cargoDelayed} delayed · ${stats.cargoTotal} consignments`}
+          icon={Package}
+          tone={stats.cargoDelayed > 0 ? 'warn' : undefined}
+          onClick={() => goTo('cargo', { filter: 'IN_TRANSIT' })}
+        />
+        <StatCard
+          label="Low Stock Alerts"
+          value={stats.lowStockCount}
+          hint={`${stockoutOverview.criticalDeficits.length} deficit · ${Math.round(stockoutOverview.minimumCoverDays || 0)}d runway`}
+          icon={Flame}
+          tone={
+            stockoutOverview.criticalDeficits.length > 0
+              ? 'alert'
+              : stats.lowStockCount > 0
+              ? 'warn'
+              : 'ok'
+          }
+          onClick={() => goTo('inventory', { filter: 'LOW_STOCK' })}
+        />
+        <StatCard
+          label="Active Emergencies"
+          value={openIncidents.length}
+          hint={`${stats.criticalAlerts} critical · ${stats.warningAlerts} warnings`}
+          icon={Siren}
+          tone={openIncidents.length > 0 ? 'alert' : 'ok'}
+          pulse={openIncidents.length > 0}
+          onClick={() => goTo('emergency')}
+        />
         <StatCard
           label="Readiness Index"
           value={`${averageReadinessScore}%`}
@@ -250,64 +324,15 @@ export default function Dashboard({ goTo }) {
           }
           onClick={() => goTo('expeditions')}
         />
-        <StatCard
-          label="Active Expeditions"
-          value={stats.expeditionsActive}
-          hint={`${stats.expeditionsPlanning} planning · ${stats.expeditionsTotal} total`}
-          icon={Compass}
-          onClick={() => goTo('expeditions')}
-        />
-        <StatCard
-          label="Personnel Deployed"
-          value={stats.personnelDeployed}
-          hint={`${stats.personnelInTransit} in transit · ${stats.personnelTotal} on roster`}
-          icon={Users}
-          onClick={() => goTo('personnel')}
-        />
-        <StatCard
-          label="Cargo In Transit"
-          value={stats.cargoInTransit}
-          hint={`${stats.cargoDelayed} delayed · ${stats.cargoTotal} consignments`}
-          icon={Package}
-          tone={stats.cargoDelayed > 0 ? 'warn' : undefined}
-          onClick={() => goTo('cargo')}
-        />
-        <StatCard
-          label="Fuel Cover Runway"
-          value={
-            stockoutOverview.minimumCoverDays !== null
-              ? `${Math.round(stockoutOverview.minimumCoverDays)}d`
-              : '—'
-          }
-          hint={`${stats.lowStockCount} low stock · ${stockoutOverview.criticalDeficits.length} deficit`}
-          icon={Flame}
-          tone={
-            stockoutOverview.criticalDeficits.length > 0
-              ? 'alert'
-              : stats.lowStockCount > 0
-              ? 'warn'
-              : 'ok'
-          }
-          onClick={() => goTo('inventory')}
-        />
-        <StatCard
-          label="Priority Alerts"
-          value={stats.criticalAlerts}
-          hint={`${stats.warningAlerts} warnings · ${assets.filter((a) => a.operational_status === 'MAINTENANCE_OVERDUE').length} overdue machinery`}
-          icon={AlertTriangle}
-          tone={stats.criticalAlerts > 0 ? 'alert' : stats.warningAlerts > 0 ? 'warn' : 'ok'}
-          pulse={stats.criticalAlerts > 0}
-          onClick={() => goTo('emergency')}
-        />
       </div>
 
       {/* ============================================================
-          3. DECISION SUPPORT: CRITICAL ALERTS & RECOMMENDED ACTIONS
+          3. ATTENTION REQUIRED: CRITICAL ALERTS & RECOMMENDED ACTIONS
           Command Action Queue with direct module jump
           ============================================================ */}
       <Panel
-        eyebrow="Decision Support System"
-        title="Prioritized Operational Alerts"
+        eyebrow="Mission Operations Radar"
+        title="ATTENTION REQUIRED"
         subtitle="Deterministic multi-vector risk detection (Safety, Supply Chain, Logistics, Machinery)"
         action={
           <div className="flex items-center gap-1 text-[11.5px]">
@@ -349,9 +374,9 @@ export default function Dashboard({ goTo }) {
       >
         {filteredAlerts.length === 0 ? (
           <StateBlock
-            kind="empty"
-            title="Nominal operations"
-            message="No priority operational alerts detected across stations, expeditions, or supply pipelines."
+            kind="ok"
+            title="ALL STATIONS NOMINAL — OPERATIONS SECURE"
+            message="No active emergency incidents, hazardous weather alerts, stockout deficits, or delayed cargo consignments detected across Antarctic and Arctic sectors."
           />
         ) : (
           <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
@@ -440,7 +465,10 @@ export default function Dashboard({ goTo }) {
             error={error}
             rows={activeExpeditions}
             rowKey={(row) => row.id}
-            onRowClick={(row) => setSelectedExpeditionId(row.id)}
+            onRowClick={(row) => {
+              setSelectedExpeditionId(row.id)
+              setDrawerExpedition(row)
+            }}
             emptyTitle="No active expeditions"
             emptyMessage="Expeditions marked ACTIVE will appear here."
             columns={[
@@ -821,6 +849,106 @@ export default function Dashboard({ goTo }) {
           deterministic state machines for SIH 2026 evaluation.
         </div>
       </div>
+      {/* ============================================================
+          8. EXPEDITION DETAIL DRAWER
+          Slide-over operational console for inspecting mission data
+          ============================================================ */}
+      {drawerExpedition && (
+        <DetailDrawer
+          isOpen={!!drawerExpedition}
+          onClose={() => setDrawerExpedition(null)}
+          title={drawerExpedition.name}
+          subtitle={`${drawerExpedition.id} · ${drawerExpedition.destination}`}
+          icon={Compass}
+          badge={
+            <Badge
+              label={statusLabel(EXPEDITION_STATUS, drawerExpedition.status)}
+              tone={statusColour(EXPEDITION_STATUS, drawerExpedition.status)}
+            />
+          }
+          actions={
+            <>
+              <button
+                type="button"
+                className="btn btn--subtle btn--sm"
+                onClick={() => {
+                  setDrawerExpedition(null)
+                  goTo('map')
+                }}
+              >
+                Inspect on Map
+              </button>
+              <button
+                type="button"
+                className="btn btn--primary btn--sm"
+                onClick={() => {
+                  setDrawerExpedition(null)
+                  goTo('expeditions')
+                }}
+              >
+                Open Full Mission
+              </button>
+            </>
+          }
+        >
+          <div className="space-y-4">
+            <div className="grid grid-cols-2 gap-3">
+              <div className="rounded border border-[var(--line)] bg-navy-950/60 p-3">
+                <div className="text-[11px] uppercase tracking-wider text-low">Readiness Score</div>
+                <div className="mt-1 font-mono text-[18px] font-bold text-hi">
+                  {readinessByExpedition[drawerExpedition.id]?.overallScore || 100}%
+                </div>
+                <div className="mt-0.5 text-[11px] text-[var(--ice)]">
+                  {readinessByExpedition[drawerExpedition.id]?.classification?.label || 'READY'}
+                </div>
+              </div>
+              <div className="rounded border border-[var(--line)] bg-navy-950/60 p-3">
+                <div className="text-[11px] uppercase tracking-wider text-low">Assigned Team</div>
+                <div className="mt-1 font-mono text-[18px] font-bold text-hi">
+                  {drawerExpedition.team_size}
+                </div>
+                <div className="mt-0.5 text-[11px] text-mid">Field specialists</div>
+              </div>
+            </div>
+
+            <div className="rounded border border-[var(--line)] bg-navy-950/40 p-3.5 space-y-2">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-low">
+                Mission Parameters
+              </div>
+              <div className="flex justify-between border-b border-[var(--line)]/50 pb-1.5 text-[12px]">
+                <span className="text-mid">Destination Sector:</span>
+                <span className="font-mono text-hi">{drawerExpedition.destination}</span>
+              </div>
+              <div className="flex justify-between border-b border-[var(--line)]/50 pb-1.5 text-[12px]">
+                <span className="text-mid">Start Date:</span>
+                <span className="font-mono text-hi">{formatDate(drawerExpedition.start_date)}</span>
+              </div>
+              <div className="flex justify-between border-b border-[var(--line)]/50 pb-1.5 text-[12px]">
+                <span className="text-mid">Target Completion:</span>
+                <span className="font-mono text-hi">{formatDate(drawerExpedition.end_date)}</span>
+              </div>
+              <div className="flex justify-between text-[12px]">
+                <span className="text-mid">Route Trajectory:</span>
+                <span className="font-mono text-hi">{clampPercent(drawerExpedition.progress)}% completed</span>
+              </div>
+            </div>
+
+            {readinessByExpedition[drawerExpedition.id]?.blockingIssues?.length > 0 && (
+              <div className="rounded border border-[var(--red)]/30 bg-[var(--red)]/5 p-3">
+                <div className="flex items-center gap-1.5 font-bold uppercase text-[11px] text-[var(--red)]">
+                  <AlertTriangle size={13} />
+                  <span>Blocking Constraints ({readinessByExpedition[drawerExpedition.id].blockingIssues.length})</span>
+                </div>
+                <ul className="mt-2 space-y-1 text-[11.5px] text-mid list-disc list-inside">
+                  {readinessByExpedition[drawerExpedition.id].blockingIssues.map((issue, idx) => (
+                    <li key={idx}>{issue}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </div>
+        </DetailDrawer>
+      )}
     </div>
   )
 }

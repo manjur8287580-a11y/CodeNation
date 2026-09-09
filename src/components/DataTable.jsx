@@ -41,11 +41,12 @@ export default function DataTable({
   return (
     <div className="table-scroll" style={maxHeight ? { maxHeight, overflowY: 'auto' } : undefined}>
       <table className="data-table">
-        <thead>
+        <thead className="sticky top-0 z-10">
           <tr>
             {columns.map((col, i) => (
               <th
                 key={i}
+                className="bg-[var(--navy-900)]/95 backdrop-blur-sm"
                 style={{ width: col.width, textAlign: col.align || 'left' }}
               >
                 {col.header}
@@ -53,12 +54,14 @@ export default function DataTable({
             ))}
           </tr>
         </thead>
-        <tbody>
+        <tbody className="divide-y divide-[var(--line-soft)]">
           {rows.map((row, rowIndex) => (
             <tr
               key={rowKey ? rowKey(row) : rowIndex}
               onClick={onRowClick ? () => onRowClick(row) : undefined}
-              style={onRowClick ? { cursor: 'pointer' } : undefined}
+              className={`transition-colors duration-100 ${
+                onRowClick ? 'cursor-pointer hover:bg-[var(--navy-850)]' : 'hover:bg-[var(--navy-850)]/50'
+              }`}
             >
               {columns.map((col, colIndex) => {
                 const classes = [

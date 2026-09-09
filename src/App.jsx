@@ -52,18 +52,18 @@ export default function App() {
      default — it is always null and the strip below never renders. */
   const { dbNotice, dismissDbNotice, reload } = useData()
 
-  /* Which module is on screen. */
+  /* Which module is on screen and optional navigation parameters (e.g. filters) */
   const [view, setView] = useState('dashboard')
+  const [viewParams, setViewParams] = useState(null)
 
   /* Whether the mobile drawer is open. Ignored on desktop. */
   const [navOpen, setNavOpen] = useState(false)
 
   /* Used when one page wants to send you to another — e.g. clicking the
-     "Low Stock" card on the dashboard takes you to Inventory. This is a
-     small thing that makes the app feel joined up rather than like eight
-     separate screens. */
-  const goTo = (nextView) => {
+     "Low Stock" card on the dashboard takes you to Inventory with a filter. */
+  const goTo = (nextView, params = null) => {
     setView(nextView)
+    setViewParams(params)
     setNavOpen(false)
     window.scrollTo({ top: 0 })
   }
@@ -76,29 +76,29 @@ export default function App() {
   if (!user) return <Entry />
 
   /* Pick the page component for the current view. Every page receives
-     goTo so it can link elsewhere in the console. */
+     goTo and viewParams so it can link elsewhere in the console. */
   function renderPage() {
     switch (view) {
       case 'dashboard':
-        return <Dashboard goTo={goTo} />
+        return <Dashboard goTo={goTo} viewParams={viewParams} />
       case 'expeditions':
-        return <Expeditions goTo={goTo} />
+        return <Expeditions goTo={goTo} viewParams={viewParams} />
       case 'personnel':
-        return <Personnel goTo={goTo} />
+        return <Personnel goTo={goTo} viewParams={viewParams} />
       case 'cargo':
-        return <Cargo goTo={goTo} />
+        return <Cargo goTo={goTo} viewParams={viewParams} />
       case 'inventory':
-        return <Inventory goTo={goTo} />
+        return <Inventory goTo={goTo} viewParams={viewParams} />
       case 'assets':
-        return <Assets goTo={goTo} />
+        return <Assets goTo={goTo} viewParams={viewParams} />
       case 'map':
-        return <MapView goTo={goTo} />
+        return <MapView goTo={goTo} viewParams={viewParams} />
       case 'weather':
-        return <Weather goTo={goTo} />
+        return <Weather goTo={goTo} viewParams={viewParams} />
       case 'emergency':
-        return <Emergency goTo={goTo} />
+        return <Emergency goTo={goTo} viewParams={viewParams} />
       default:
-        return <Dashboard goTo={goTo} />
+        return <Dashboard goTo={goTo} viewParams={viewParams} />
     }
   }
 

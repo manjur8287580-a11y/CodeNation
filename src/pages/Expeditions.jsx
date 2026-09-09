@@ -20,12 +20,14 @@
  */
 
 import { useState } from 'react'
-import { ChevronRight, Package, Plus, ShieldCheck, Users, X } from 'lucide-react'
+import { CheckCircle2, ChevronRight, Clock, Compass, Package, Plus, ShieldCheck, Users, X } from 'lucide-react'
 
+import DetailDrawer from '../components/DetailDrawer'
 import Badge from '../components/Badge'
 import DataTable from '../components/DataTable'
 import Panel from '../components/Panel'
 import ReadinessBreakdown from '../components/ReadinessBreakdown'
+import StatCard from '../components/StatCard'
 import StateBlock from '../components/StateBlock'
 import { useData } from '../store/DataContext'
 import { useAuth } from '../store/AuthContext'
@@ -50,7 +52,7 @@ const EMPTY_FORM = {
   objective: '',
 }
 
-export default function Expeditions({ goTo }) {
+export default function Expeditions({ goTo, viewParams }) {
   const {
     expeditions,
     loading,
@@ -70,7 +72,11 @@ export default function Expeditions({ goTo }) {
 
   /* Which expedition's details are open on the right. Defaults to the
      first one so the panel is never empty when the page loads. */
-  const [selectedId, setSelectedId] = useState(expeditions[0]?.id ?? null)
+  const [selectedId, setSelectedId] = useState(
+    () => viewParams?.expeditionId || expeditions[0]?.id ?? null
+  )
+
+  const [drawerExpedition, setDrawerExpedition] = useState(null)
 
   /* Form state for adding a new expedition. */
   const [showForm, setShowForm] = useState(false)
@@ -134,31 +140,31 @@ export default function Expeditions({ goTo }) {
     <div className="space-y-5">
       {/* ---------- Summary strip ---------- */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        {[
-          { label: 'Total', value: expeditions.length, tone: undefined },
-          {
-            label: 'Active',
-            value: expeditions.filter((e) => e.status === 'ACTIVE').length,
-            tone: 'ok',
-          },
-          {
-            label: 'Planning',
-            value: expeditions.filter((e) => e.status === 'PLANNING').length,
-            tone: undefined,
-          },
-          {
-            label: 'Completed',
-            value: expeditions.filter((e) => e.status === 'COMPLETED').length,
-            tone: undefined,
-          },
-        ].map((item) => (
-          <div key={item.label} className="card-tight">
-            <div className="eyebrow">{item.label}</div>
-            <div className={`stat-value ${item.tone ? `stat-value--${item.tone}` : ''}`}>
-              {item.value}
-            </div>
-          </div>
-        ))}
+        <StatCard
+          label="Total Expeditions"
+          value={expeditions.length}
+          icon={Compass}
+          hint="All registered sorties"
+        />
+        <StatCard
+          label="Active Deployments"
+          value={expeditions.filter((e) => e.status === 'ACTIVE').length}
+          tone="ok"
+          icon={ShieldCheck}
+          hint="Sorties in field ops"
+        />
+        <StatCard
+          label="Planning & Staging"
+          value={expeditions.filter((e) => e.status === 'PLANNING').length}
+          icon={Clock}
+          hint="Pre-deployment phase"
+        />
+        <StatCard
+          label="Completed Missions"
+          value={expeditions.filter((e) => e.status === 'COMPLETED').length}
+          icon={CheckCircle2}
+          hint="Safely demobilised"
+        />
       </div>
 
       {/* ---------- Add form (hidden until asked for) ---------- */}
@@ -325,7 +331,10 @@ export default function Expeditions({ goTo }) {
             error={error}
             rows={expeditions}
             rowKey={(row) => row.id}
-            onRowClick={(row) => setSelectedId(row.id)}
+            onRowClick={(row) => {
+              setSelectedId(row.id)
+              setDrawerExpedition(row)
+            }}
             emptyTitle="No expeditions registered"
             emptyMessage="Use the New button to add the first one."
             columns={[
@@ -571,6 +580,118 @@ export default function Expeditions({ goTo }) {
           )}
         </div>
       </div>
+      {/* ============================================================
+          EXPEDITION DETAIL DRAWER
+          ============================================================ */}
+      {drawerExpedition && (
+        <DetailDrawer
+          isOpen={!!drawerExpedition}
+          onClose={() => setDrawerExpedition(null)}
+          title={drawerExpedition.name}
+          subtitle={`${drawerExpedition.id} · ${drawerExpedition.destination}`}
+          icon={Compass}
+          badge={
+            <Badge
+              label={statusLabel(EXPEDITION_STATUS, drawerExpedition.status)}
+              tone={statusColour(EXPEDITION_STATUS, drawerExpedition.status)}
+            />
+          }
+          actions={
+            <>
+              <button
+                type="button"
+                className="btn btn--subtle btn--sm"
+                onClick={() => {
+                  setDrawerExpedition(null)
+                  goTo('map')
+                }}
+              >
+                Inspect on Map
+              </button>
+              <button
+                type="button"
+                className="btn btn--subtle btn--sm"
+                onClick={() => {
+                  setDrawerExpedition(null)
+                  goTo('cargo', { expeditionId: drawerExpedition.id })
+                }}
+              >
+                Cargo Manifests
+              </button>
+            </>
+          }
+        >
+          <div className="space-y-4">
+            <div className="grid grid-cols-2 gap-3">
+              <div className="rounded border border-[var(--line)] bg-navy-950/60 p-3">
+                <div className="text-[11px] uppercase tracking-wider text-low">Readiness</div>
+                <div className="mt-1 font-mono text-[18px] font-bold text-hi">
+                  {readinessByExpedition[drawerExpedition.id]?.overallScore || 100}%
+                </div>
+                <div className="mt-0.5 text-[11px] text-[var(--ice)]">
+                  {readinessByExpedition[drawerExpedition.id]?.classification?.label || 'READY'}
+                </div>
+              </div>
+              <div className="rounded border border-[var(--line)] bg-navy-950/60 p-3">
+                <div className="text-[11px] uppercase tracking-wider text-low">Team Complement</div>
+                <div className="mt-1 font-mono text-[18px] font-bold text-hi">
+                  {drawerExpedition.team_size}
+                </div>
+                <div className="mt-0.5 text-[11px] text-mid">Specialists deployed</div>
+              </div>
+            </div>
+
+            <div className="rounded border border-[var(--line)] bg-navy-950/40 p-3.5 space-y-2">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-low">
+                Mission Trajectory
+              </div>
+              <div className="flex justify-between border-b border-[var(--line)]/50 pb-1.5 text-[12px]">
+                <span className="text-mid">Target Sector:</span>
+                <span className="font-mono text-hi">{drawerExpedition.destination}</span>
+              </div>
+              <div className="flex justify-between border-b border-[var(--line)]/50 pb-1.5 text-[12px]">
+                <span className="text-mid">Expedition Leader:</span>
+                <span className="font-mono text-hi">{drawerExpedition.leader || 'Unassigned'}</span>
+              </div>
+              <div className="flex justify-between border-b border-[var(--line)]/50 pb-1.5 text-[12px]">
+                <span className="text-mid">Duration:</span>
+                <span className="font-mono text-hi">
+                  {formatDate(drawerExpedition.start_date)} → {formatDate(drawerExpedition.end_date)}
+                </span>
+              </div>
+              <div className="flex justify-between text-[12px]">
+                <span className="text-mid">Field Progress:</span>
+                <span className="font-mono text-hi">{clampPercent(drawerExpedition.progress)}%</span>
+              </div>
+            </div>
+
+            {drawerExpedition.objective && (
+              <div className="rounded border border-[var(--line)] bg-navy-950/40 p-3.5">
+                <div className="text-[11px] font-bold uppercase tracking-wider text-low">Mission Objective</div>
+                <p className="mt-1 text-[12px] leading-relaxed text-mid">{drawerExpedition.objective}</p>
+              </div>
+            )}
+
+            <div className="rounded border border-[var(--line)] bg-navy-950/40 p-3.5">
+              <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-low">
+                <span>Assigned Specialists ({personnelForExpedition(drawerExpedition.id).length})</span>
+              </div>
+              <div className="mt-2 space-y-1.5 max-h-[140px] overflow-y-auto">
+                {personnelForExpedition(drawerExpedition.id).length === 0 ? (
+                  <div className="text-[11.5px] italic text-low">No specialists assigned</div>
+                ) : (
+                  personnelForExpedition(drawerExpedition.id).map((p) => (
+                    <div key={p.id} className="flex items-center justify-between text-[12px] border-b border-[var(--line)]/30 pb-1">
+                      <span className="text-hi">{p.name}</span>
+                      <span className="text-low font-mono text-[11px]">{p.role}</span>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+          </div>
+        </DetailDrawer>
+      )}
     </div>
   )
 }

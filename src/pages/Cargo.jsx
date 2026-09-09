@@ -32,10 +32,12 @@ import {
   X,
 } from 'lucide-react'
 
+import DetailDrawer from '../components/DetailDrawer'
 import Badge from '../components/Badge'
 import DataTable from '../components/DataTable'
 import HorizontalBarChart from '../components/HorizontalBarChart'
 import Panel from '../components/Panel'
+import StatCard from '../components/StatCard'
 import StateBlock from '../components/StateBlock'
 import { useData } from '../store/DataContext'
 import { useAuth } from '../store/AuthContext'
@@ -68,7 +70,7 @@ const EMPTY_FORM = {
 
 const NO_FILTERS = { search: '', status: 'ALL', category: 'ALL', priority: 'ALL' }
 
-export default function Cargo({ goTo }) {
+export default function Cargo({ goTo, viewParams }) {
   const {
     cargo,
     expeditions,
@@ -87,7 +89,12 @@ export default function Cargo({ goTo }) {
     () => (cargo.find((c) => c.status === 'DELAYED') || cargo[0])?.id ?? null
   )
 
-  const [filters, setFilters] = useState(NO_FILTERS)
+  const [drawerCargo, setDrawerCargo] = useState(null)
+
+  const [filters, setFilters] = useState(() => ({
+    ...NO_FILTERS,
+    status: viewParams?.filter || 'ALL',
+  }))
   const [showForm, setShowForm] = useState(false)
   const [form, setForm] = useState(EMPTY_FORM)
   const [formError, setFormError] = useState(null)
@@ -288,33 +295,47 @@ export default function Cargo({ goTo }) {
     <div className="space-y-6">
       {/* ================= 1. SUMMARY METRIC STRIP ================= */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-        {[
-          { label: 'Consignments', value: cargo.length },
-          { label: 'In transit / Dispatched', value: inTransit.length, tone: 'ok' },
-          {
-            label: 'Delayed',
-            value: cargo.filter((c) => c.status === 'DELAYED').length,
-            tone: 'alert',
-          },
-          {
-            label: 'Critical priority',
-            value: cargo.filter(
+        <StatCard
+          label="Total Consignments"
+          value={cargo.length}
+          icon={Package}
+          hint="All registered manifests"
+        />
+        <StatCard
+          label="In Transit / Dispatched"
+          value={inTransit.length}
+          tone="ok"
+          icon={Truck}
+          hint="Active logistics pipeline"
+        />
+        <StatCard
+          label="Delayed Shipments"
+          value={cargo.filter((c) => c.status === 'DELAYED').length}
+          tone={cargo.filter((c) => c.status === 'DELAYED').length > 0 ? 'alert' : undefined}
+          pulse={cargo.filter((c) => c.status === 'DELAYED').length > 0}
+          icon={AlertTriangle}
+          hint="Weather or transport halt"
+        />
+        <StatCard
+          label="Critical Priority"
+          value={
+            cargo.filter(
               (c) =>
                 c.priority === 'CRITICAL' &&
                 c.status !== 'DELIVERED' &&
                 c.status !== 'ARRIVED'
-            ).length,
-            tone: 'warn',
-          },
-          { label: 'Tonnes in pipeline', value: tonnesInTransit.toFixed(1) },
-        ].map((item) => (
-          <div key={item.label} className="card-tight">
-            <div className="eyebrow">{item.label}</div>
-            <div className={`stat-value ${item.tone ? `stat-value--${item.tone}` : ''}`}>
-              {item.value}
-            </div>
-          </div>
-        ))}
+            ).length
+          }
+          tone="warn"
+          icon={Send}
+          hint="Priority dispatching"
+        />
+        <StatCard
+          label="Gross Cargo Volume"
+          value={`${tonnesInTransit.toFixed(1)}t`}
+          icon={Ship}
+          hint="En route tonnage"
+        />
       </div>
 
       {/* ================= SUCCESS BANNER ================= */}
@@ -627,7 +648,10 @@ export default function Cargo({ goTo }) {
           error={error}
           rows={visible}
           rowKey={(row) => row.id}
-          onRowClick={(row) => setSelectedId(row.id)}
+          onRowClick={(row) => {
+            setSelectedId(row.id)
+            setDrawerCargo(row)
+          }}
           emptyTitle="No consignments match these filters"
           emptyMessage="Clear the filters to view all records."
           columns={[
@@ -1131,6 +1155,103 @@ export default function Cargo({ goTo }) {
             </div>
           </div>
         </div>
+      )}
+      {/* ============================================================
+          CARGO DETAIL DRAWER
+          ============================================================ */}
+      {drawerCargo && (
+        <DetailDrawer
+          isOpen={!!drawerCargo}
+          onClose={() => setDrawerCargo(null)}
+          title={drawerCargo.item_name}
+          subtitle={`${drawerCargo.id} · ${drawerCargo.category}`}
+          icon={Package}
+          badge={<Badge map={CARGO_STATUS} value={drawerCargo.status} />}
+          actions={
+            <>
+              <button
+                type="button"
+                className="btn btn--subtle btn--sm"
+                onClick={() => {
+                  setDrawerCargo(null)
+                  goTo('map')
+                }}
+              >
+                Inspect on Map
+              </button>
+              {canManage && getNextCargoAction(drawerCargo.status) && (
+                <button
+                  type="button"
+                  className="btn btn--primary btn--sm"
+                  onClick={async () => {
+                    const next = getNextCargoAction(drawerCargo.status)
+                    if (next) {
+                      await updateCargo(drawerCargo.id, { status: next.nextStatus })
+                      setDrawerCargo((prev) => prev ? { ...prev, status: next.nextStatus } : null)
+                    }
+                  }}
+                >
+                  {getNextCargoAction(drawerCargo.status)?.label}
+                </button>
+              )}
+            </>
+          }
+        >
+          <div className="space-y-4">
+            <div className="grid grid-cols-2 gap-3">
+              <div className="rounded border border-[var(--line)] bg-navy-950/60 p-3">
+                <div className="text-[11px] uppercase tracking-wider text-low">Quantity & Mass</div>
+                <div className="mt-1 font-mono text-[18px] font-bold text-hi">
+                  {drawerCargo.quantity} {drawerCargo.unit}
+                </div>
+                <div className="mt-0.5 text-[11px] text-mid">{drawerCargo.weight_kg ? `${drawerCargo.weight_kg} kg` : 'Mass unrecorded'}</div>
+              </div>
+              <div className="rounded border border-[var(--line)] bg-navy-950/60 p-3">
+                <div className="text-[11px] uppercase tracking-wider text-low">Priority Rank</div>
+                <div className="mt-1">
+                  <Badge map={PRIORITY} value={drawerCargo.priority} />
+                </div>
+                <div className="mt-1 text-[11px] text-low">Chain-of-custody locked</div>
+              </div>
+            </div>
+
+            <div className="rounded border border-[var(--line)] bg-navy-950/40 p-3.5 space-y-2">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-low">
+                Logistics Route
+              </div>
+              <div className="flex justify-between border-b border-[var(--line)]/50 pb-1.5 text-[12px]">
+                <span className="text-mid">Origin Port / Base:</span>
+                <span className="font-mono text-hi">{drawerCargo.location}</span>
+              </div>
+              <div className="flex justify-between border-b border-[var(--line)]/50 pb-1.5 text-[12px]">
+                <span className="text-mid">Destination Station:</span>
+                <span className="font-mono text-hi">{drawerCargo.destination}</span>
+              </div>
+              <div className="flex justify-between border-b border-[var(--line)]/50 pb-1.5 text-[12px]">
+                <span className="text-mid">Assigned Expedition:</span>
+                <span className="font-mono text-hi">
+                  {getExpedition(drawerCargo.expedition_id)?.name || 'General Station Supply'}
+                </span>
+              </div>
+              <div className="flex justify-between text-[12px]">
+                <span className="text-mid">Transit Progress:</span>
+                <span className="font-mono text-hi">{getCargoProgressPercent(drawerCargo.status)}%</span>
+              </div>
+            </div>
+
+            {drawerCargo.status === 'DELAYED' && (
+              <div className="rounded border border-[var(--amber)]/40 bg-[var(--amber)]/10 p-3.5">
+                <div className="flex items-center gap-1.5 font-bold uppercase text-[11px] text-[var(--amber)]">
+                  <AlertTriangle size={14} />
+                  <span>Transit Delay Exception</span>
+                </div>
+                <p className="mt-1 text-[12px] text-hi">
+                  {drawerCargo.delay_reason || 'Severe polar weather conditions preventing traverse movement.'}
+                </p>
+              </div>
+            )}
+          </div>
+        </DetailDrawer>
       )}
     </div>
   )

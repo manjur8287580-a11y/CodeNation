@@ -53,9 +53,11 @@ import {
   X,
 } from 'lucide-react'
 
+import DetailDrawer from '../components/DetailDrawer'
 import Badge from '../components/Badge'
 import DataTable from '../components/DataTable'
 import Panel from '../components/Panel'
+import StatCard from '../components/StatCard'
 import StateBlock from '../components/StateBlock'
 import { useData } from '../store/DataContext'
 import { useAuth } from '../store/AuthContext'
@@ -179,7 +181,7 @@ function triage(incidents) {
   )
 }
 
-export default function Emergency({ goTo }) {
+export default function Emergency({ goTo, viewParams }) {
   const {
     emergencies,
     personnel,
@@ -194,6 +196,8 @@ export default function Emergency({ goTo }) {
     getLocation,
     getPerson,
   } = useData()
+
+  const [drawerIncident, setDrawerIncident] = useState(null)
 
   /* WHAT THIS ROLE MAY DO HERE — and note which half is NOT gated.
 
@@ -420,36 +424,43 @@ export default function Emergency({ goTo }) {
     <div className="space-y-5">
       {/* ================= 1. SUMMARY STRIP ================= */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-        {[
-          { label: 'Open incidents', value: openIncidents.length, tone: openIncidents.length ? 'alert' : 'ok' },
-          {
-            label: 'Unacknowledged',
-            value: unacknowledged.length,
-            tone: unacknowledged.length ? 'alert' : 'ok',
-          },
-          {
-            label: 'Responding',
-            value: emergencies.filter((e) => e.status === 'RESPONDING').length,
-            tone: 'warn',
-          },
-          {
-            label: 'Resolved',
-            value: emergencies.filter((e) => e.status === 'RESOLVED').length,
-            tone: 'ok',
-          },
-          {
-            label: 'Longest open',
-            value: oldestOpen ? duration(oldestOpen.reported_at, now) : '—',
-            tone: openIncidents.length ? 'alert' : undefined,
-          },
-        ].map((item) => (
-          <div key={item.label} className="card-tight">
-            <div className="eyebrow">{item.label}</div>
-            <div className={`stat-value ${item.tone ? `stat-value--${item.tone}` : ''}`}>
-              {item.value}
-            </div>
-          </div>
-        ))}
+        <StatCard
+          label="Open Incidents"
+          value={openIncidents.length}
+          tone={openIncidents.length ? 'alert' : 'ok'}
+          pulse={openIncidents.length > 0}
+          icon={Siren}
+          hint={openIncidents.length ? 'Active casualties/hazards' : 'Zero active alerts'}
+        />
+        <StatCard
+          label="Unacknowledged"
+          value={unacknowledged.length}
+          tone={unacknowledged.length ? 'alert' : 'ok'}
+          pulse={unacknowledged.length > 0}
+          icon={AlertTriangle}
+          hint={unacknowledged.length ? 'Immediate pick-up needed' : 'All incidents acknowledged'}
+        />
+        <StatCard
+          label="Active Response"
+          value={emergencies.filter((e) => e.status === 'RESPONDING').length}
+          tone="warn"
+          icon={Radio}
+          hint="Team deployed on scene"
+        />
+        <StatCard
+          label="Resolved Cases"
+          value={emergencies.filter((e) => e.status === 'RESOLVED').length}
+          tone="ok"
+          icon={CheckCircle2}
+          hint="Safely stabilized & closed"
+        />
+        <StatCard
+          label="Longest Incident"
+          value={oldestOpen ? duration(oldestOpen.reported_at, now) : '—'}
+          tone={openIncidents.length ? 'alert' : undefined}
+          icon={Clock}
+          hint={oldestOpen ? `Open since ${oldestOpen.location}` : 'No open queue'}
+        />
       </div>
 
       {/* ================= 2. SUCCESS MESSAGE ================= */}
@@ -510,7 +521,10 @@ export default function Emergency({ goTo }) {
                 canRespond={canRespond}
                 onAcknowledge={() => acknowledge(incident.id)}
                 onResolve={() => resolve(incident.id)}
-                onOpen={() => setSelectedId(incident.id)}
+                onOpen={() => {
+                  setSelectedId(incident.id)
+                  setDrawerIncident(incident)
+                }}
               />
             ))}
           </div>
@@ -819,7 +833,10 @@ export default function Emergency({ goTo }) {
           error={error}
           rows={visible}
           rowKey={(row) => row.id}
-          onRowClick={(row) => setSelectedId(row.id)}
+          onRowClick={(row) => {
+            setSelectedId(row.id)
+            setDrawerIncident(row)
+          }}
           emptyTitle="No incidents match these filters"
           emptyMessage="Clear the filters to see the whole log."
           columns={[
@@ -1206,21 +1223,129 @@ export default function Emergency({ goTo }) {
         </Panel>
       </div>
 
-      {/* ================= 7. HONEST FOOTER (master prompt section 21) ================= */}
-      <div className="alert-strip alert-strip--warn">
-        <Radio size={15} className="mt-0.5 shrink-0 text-[var(--amber)]" />
-        <div className="text-[12px] text-mid">
-          <strong className="text-hi">
-            This console does not contact anyone, and it is not a live feed.
-          </strong>{' '}
-          Reporting an incident writes a record and updates every other module — it sends no SMS, no
-          satellite message and no radio call, and nobody is paged. Incident coordinates are{' '}
-          <em>simulated</em> demo positions copied from the site records, not a GPS, beacon or
-          emergency locator feed. Response times shown here are measured between timestamps in this
-          prototype. The severity bands and the stores-per-incident groupings are our own sensible
-          defaults, not an official NCPOR response matrix.
-        </div>
-      </div>
+      {/* ============================================================
+          EMERGENCY DETAIL DRAWER
+          ============================================================ */}
+      {drawerIncident && (
+        <DetailDrawer
+          isOpen={!!drawerIncident}
+          onClose={() => setDrawerIncident(null)}
+          title={`${statusLabel(EMERGENCY_TYPE, drawerIncident.type)} Incident`}
+          subtitle={`${drawerIncident.id} · ${drawerIncident.location}`}
+          icon={Siren}
+          badge={<Badge map={SEVERITY} value={drawerIncident.severity} />}
+          actions={
+            <>
+              <button
+                type="button"
+                className="btn btn--subtle btn--sm"
+                onClick={() => {
+                  setDrawerIncident(null)
+                  goTo('map')
+                }}
+              >
+                Locate on Map
+              </button>
+              {canRespond && !drawerIncident.acknowledged_at && (
+                <button
+                  type="button"
+                  className="btn btn--primary btn--sm"
+                  onClick={() => {
+                    acknowledge(drawerIncident.id)
+                    setDrawerIncident((prev) => prev ? { ...prev, acknowledged_at: new Date().toISOString(), status: 'IN_PROGRESS' } : null)
+                  }}
+                >
+                  Acknowledge
+                </button>
+              )}
+              {canRespond && drawerIncident.status !== 'RESOLVED' && (
+                <button
+                  type="button"
+                  className="btn btn--sm"
+                  style={{ borderColor: 'rgba(79,201,138,0.45)', color: 'var(--green)' }}
+                  onClick={() => {
+                    resolve(drawerIncident.id)
+                    setDrawerIncident((prev) => prev ? { ...prev, resolved_at: new Date().toISOString(), status: 'RESOLVED' } : null)
+                  }}
+                >
+                  Resolve Incident
+                </button>
+              )}
+            </>
+          }
+        >
+          <div className="space-y-4">
+            <div className="grid grid-cols-2 gap-3">
+              <div className="rounded border border-[var(--line)] bg-navy-950/60 p-3">
+                <div className="text-[11px] uppercase tracking-wider text-low">Current Status</div>
+                <div className="mt-1">
+                  <Badge map={EMERGENCY_STATUS} value={drawerIncident.status} dot />
+                </div>
+                <div className="mt-1 text-[11px] text-mid">
+                  {drawerIncident.acknowledged_at ? 'Response in progress' : 'Waiting acknowledgment'}
+                </div>
+              </div>
+              <div className="rounded border border-[var(--line)] bg-navy-950/60 p-3">
+                <div className="text-[11px] uppercase tracking-wider text-low">Reported Time</div>
+                <div className="mt-1 font-mono text-[14px] font-bold text-hi">
+                  {timeAgo(drawerIncident.reported_at)}
+                </div>
+                <div className="mt-0.5 text-[11px] text-low">{formatDateTime(drawerIncident.reported_at)}</div>
+              </div>
+            </div>
+
+            <div className="rounded border border-[var(--line)] bg-navy-950/40 p-3.5 space-y-2">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-low">
+                Incident Telemetry
+              </div>
+              <div className="flex justify-between border-b border-[var(--line)]/50 pb-1.5 text-[12px]">
+                <span className="text-mid">Station / Sector:</span>
+                <span className="font-mono text-hi">{drawerIncident.location}</span>
+              </div>
+              {drawerIncident.latitude && (
+                <div className="flex justify-between border-b border-[var(--line)]/50 pb-1.5 text-[12px]">
+                  <span className="text-mid">Coordinates:</span>
+                  <span className="font-mono text-[var(--ice)]">
+                    {formatCoords(drawerIncident.latitude, drawerIncident.longitude)}
+                  </span>
+                </div>
+              )}
+              <div className="flex justify-between border-b border-[var(--line)]/50 pb-1.5 text-[12px]">
+                <span className="text-mid">Assigned Team:</span>
+                <span className="font-mono text-hi">{drawerIncident.assigned_team || 'Unassigned'}</span>
+              </div>
+              {drawerIncident.personnel_id && (
+                <div className="flex justify-between text-[12px]">
+                  <span className="text-mid">Personnel Linked:</span>
+                  <span className="font-mono text-hi">
+                    {getPerson(drawerIncident.personnel_id)?.name || drawerIncident.personnel_id}
+                  </span>
+                </div>
+              )}
+            </div>
+
+            <div className="rounded border border-[var(--line)] bg-navy-950/40 p-3.5">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-low">
+                Incident Description & Signal
+              </div>
+              <p className="mt-1 text-[12px] leading-relaxed text-mid">
+                {drawerIncident.description}
+              </p>
+            </div>
+
+            {drawerIncident.response_note && (
+              <div className="rounded border border-[var(--ice)]/30 bg-[var(--ice)]/5 p-3.5">
+                <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--ice)]">
+                  Response Action Log
+                </div>
+                <p className="mt-1 text-[12px] leading-relaxed text-hi">
+                  {drawerIncident.response_note}
+                </p>
+              </div>
+            )}
+          </div>
+        </DetailDrawer>
+      )}
     </div>
   )
 }

@@ -42,11 +42,13 @@ import {
   MapPin,
   Package,
   Radio,
+  Siren,
   Users,
 } from 'lucide-react'
 
 import Panel from '../components/Panel'
 import Badge from '../components/Badge'
+import StatCard from '../components/StatCard'
 import StateBlock from '../components/StateBlock'
 import { useData } from '../store/DataContext'
 import {
@@ -572,20 +574,41 @@ export default function MapView({ goTo }) {
     <div className="space-y-4">
       {/* ================= SUMMARY STRIP ================= */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-        {[
-          { label: 'Sites plotted', value: sites.length },
-          { label: 'Personnel plotted', value: people.length },
-          { label: 'Cargo in transit', value: inTransitCargo.length, tone: 'ok' },
-          { label: 'Open incidents', value: openIncidents.length, tone: openIncidents.length ? 'alert' : undefined },
-          { label: 'People in emergency', value: peopleAtEmergency, tone: peopleAtEmergency ? 'alert' : undefined },
-        ].map((item) => (
-          <div key={item.label} className="card-tight">
-            <div className="eyebrow">{item.label}</div>
-            <div className={`stat-value mt-1 ${item.tone ? `stat-value--${item.tone}` : ''}`}>
-              {item.value}
-            </div>
-          </div>
-        ))}
+        <StatCard
+          label="Stations & Bases"
+          value={sites.length}
+          icon={MapPin}
+          hint="Maitri, Bharati & Hubs"
+        />
+        <StatCard
+          label="Field Personnel"
+          value={people.length}
+          icon={Users}
+          hint="Simulated field roster"
+        />
+        <StatCard
+          label="En Route Cargo"
+          value={inTransitCargo.length}
+          tone="ok"
+          icon={Package}
+          hint="Active transit corridors"
+        />
+        <StatCard
+          label="Active Incidents"
+          value={openIncidents.length}
+          tone={openIncidents.length > 0 ? 'alert' : 'ok'}
+          pulse={openIncidents.length > 0}
+          icon={Siren}
+          hint={openIncidents.length > 0 ? 'Pulsing map markers' : 'Zero active alerts'}
+        />
+        <StatCard
+          label="Field Emergencies"
+          value={peopleAtEmergency}
+          tone={peopleAtEmergency > 0 ? 'alert' : undefined}
+          pulse={peopleAtEmergency > 0}
+          icon={AlertTriangle}
+          hint={peopleAtEmergency > 0 ? 'Casualty active' : 'All teams secure'}
+        />
       </div>
 
       {/* If the store ever fails to load, say so — and still show the map. */}

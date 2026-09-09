@@ -70,18 +70,19 @@ export default function DemoScenarioBar() {
 
   return (
     <div
-      className="mb-4 rounded border px-3 py-2.5 transition-all"
-      style={{
-        borderColor: 'var(--line)',
-        background: 'linear-gradient(180deg, var(--navy-900) 0%, var(--navy-850) 100%)',
-        boxShadow: '0 2px 8px rgba(0, 0, 0, 0.3)',
-      }}
+      className="mb-4 rounded border px-3.5 py-2.5 transition-all bg-[var(--navy-900)] shadow-[0_2px_12px_rgba(0,0,0,0.4)]"
+      style={{ borderColor: 'var(--line)' }}
     >
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2">
-          <Zap size={14} className="text-[var(--ice)]" />
-          <span className="font-display text-[12.5px] font-semibold tracking-wide text-hi uppercase">
-            Hackathon Evaluator Scenarios (Deterministic Closed-Loop Demonstrations)
+          <div className="flex h-5 w-5 items-center justify-center rounded bg-[var(--ice-dim)]/20 text-[var(--ice)]">
+            <Zap size={13} />
+          </div>
+          <span className="font-display text-[12px] font-bold tracking-wider text-hi uppercase">
+            Interactive Operational Scenarios · SIH 2026 Live Evaluation
+          </span>
+          <span className="hidden sm:inline-block rounded bg-[var(--navy-800)] px-1.5 py-0.5 font-mono text-[9px] text-low border border-[var(--line)]">
+            DETERMINISTIC CASCADE
           </span>
         </div>
 
@@ -89,15 +90,15 @@ export default function DemoScenarioBar() {
           <button
             type="button"
             onClick={handleReset}
-            className="btn btn--sm text-[11px] flex items-center gap-1 py-0.5 px-2 text-low hover:text-hi"
-            title="Reset telemetry to baseline"
+            className="flex items-center gap-1 rounded border border-[var(--line)] bg-[var(--navy-850)] px-2 py-1 font-mono text-[10.5px] font-semibold text-mid hover:border-[var(--ice)] hover:text-hi transition-colors"
+            title="Reset telemetry to nominal baseline"
           >
             <RotateCcw size={11} /> Reset Baseline
           </button>
           <button
             type="button"
             onClick={() => setExpanded(!expanded)}
-            className="text-low hover:text-hi"
+            className="rounded p-1 text-low hover:bg-[var(--navy-800)] hover:text-hi transition-colors"
             aria-label="Toggle demo bar"
           >
             {expanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
@@ -115,25 +116,26 @@ export default function DemoScenarioBar() {
                 key={sc.key}
                 type="button"
                 onClick={() => handleTrigger(sc.key)}
-                className={`flex flex-col items-start rounded border p-2 text-left transition-all hover:border-[var(--ice)] ${
-                  isSelected ? 'ring-1' : ''
+                className={`group flex flex-col items-start rounded border p-2.5 text-left transition-all hover:border-[var(--ice)] ${
+                  isSelected ? 'shadow-[0_0_12px_rgba(14,165,233,0.15)]' : ''
                 }`}
                 style={{
                   borderColor: isSelected ? sc.tone : 'var(--line)',
-                  background: isSelected ? 'var(--navy-800)' : 'var(--navy-900)',
-                  ringColor: sc.tone,
+                  background: isSelected ? 'var(--navy-800)' : 'var(--navy-850)',
                 }}
               >
-                <div className="flex items-center gap-1.5 text-[12px] font-semibold text-hi">
-                  <Icon size={13} style={{ color: sc.tone }} />
-                  <span>{sc.label}</span>
+                <div className="flex items-center justify-between w-full text-[12px] font-semibold text-hi">
+                  <div className="flex items-center gap-1.5">
+                    <Icon size={13} style={{ color: sc.tone }} />
+                    <span className="group-hover:text-[var(--ice)] transition-colors">{sc.label}</span>
+                  </div>
                   {isSelected && (
-                    <span className="ml-auto text-[10px] mono uppercase text-[var(--ice)]">
-                      Active
+                    <span className="rounded bg-[var(--ice)]/20 px-1.5 py-0.2 font-mono text-[9px] font-bold uppercase text-[var(--ice)]">
+                      ACTIVE
                     </span>
                   )}
                 </div>
-                <p className="mt-1 text-[10.5px] leading-tight text-low">{sc.desc}</p>
+                <p className="mt-1 text-[10.5px] leading-snug text-low group-hover:text-mid transition-colors">{sc.desc}</p>
               </button>
             )
           })}

@@ -39,11 +39,12 @@
  */
 
 import { useEffect, useMemo, useState } from 'react'
-import { AlertTriangle, CloudSnow, RefreshCw, Ship, Siren } from 'lucide-react'
+import { AlertTriangle, CloudSnow, Radio, RefreshCw, Ship, Siren, Wind } from 'lucide-react'
 
 import Badge from '../components/Badge'
 import DataTable from '../components/DataTable'
 import Panel from '../components/Panel'
+import StatCard from '../components/StatCard'
 import StateBlock from '../components/StateBlock'
 import { useData } from '../store/DataContext'
 import { formatCoords, timeAgo } from '../lib/format'
@@ -350,45 +351,38 @@ export default function Weather() {
 
       {/* ================= SUMMARY ROW ================= */}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <div className="card-tight">
-          <div className="eyebrow">Sites reporting</div>
-          <div className="stat-value">{withReadings.length}</div>
-          <div className="mt-1 text-[11px] text-low leading-snug">
-            {stations.length} stations, {otherSites.length} camps &amp; logistics points
-          </div>
-        </div>
-
-        <div className="card-tight">
-          <div className="eyebrow">Coldest wind chill</div>
-          <div className="stat-value stat-value--alert">
-            {coldest ? degrees(coldest.reading.windChill, 0) : '—'}
-          </div>
-          <div className="mt-1 text-[11px] text-low leading-snug">
-            {coldest ? coldest.site.name : 'No reading'}
-          </div>
-        </div>
-
-        <div className="card-tight">
-          <div className="eyebrow">Strongest gusts</div>
-          <div className="stat-value stat-value--warn">
-            {windiest ? speed(windiest.reading.windGusts) : '—'}
-          </div>
-          <div className="mt-1 text-[11px] text-low leading-snug">
-            {windiest ? windiest.site.name : 'No reading'}
-          </div>
-        </div>
-
-        <div className="card-tight">
-          <div className="eyebrow">Outside working limits</div>
-          <div className={`stat-value ${restricted.length > 0 ? 'stat-value--alert' : ''}`}>
-            {restricted.length}
-          </div>
-          <div className="mt-1 text-[11px] text-low leading-snug">
-            {restricted.length > 0
+        <StatCard
+          label="Reporting Telemetry"
+          value={withReadings.length}
+          icon={Radio}
+          hint={`${stations.length} stations · ${otherSites.length} camps`}
+        />
+        <StatCard
+          label="Coldest Wind Chill"
+          value={coldest ? degrees(coldest.reading.windChill, 0) : '—'}
+          tone="alert"
+          icon={CloudSnow}
+          hint={coldest ? `${coldest.site.name}` : 'No reading'}
+        />
+        <StatCard
+          label="Peak Wind Gusts"
+          value={windiest ? speed(windiest.reading.windGusts) : '—'}
+          tone="warn"
+          icon={Wind}
+          hint={windiest ? `${windiest.site.name}` : 'No reading'}
+        />
+        <StatCard
+          label="Outside Flight Limits"
+          value={restricted.length}
+          tone={restricted.length > 0 ? 'alert' : 'ok'}
+          pulse={restricted.length > 0}
+          icon={AlertTriangle}
+          hint={
+            restricted.length > 0
               ? restricted.map((row) => row.site.name).join(', ')
-              : 'All sites within limits'}
-          </div>
-        </div>
+              : 'All stations within ops limits'
+          }
+        />
       </div>
 
       {/* ================= STATION CARDS ================= */}

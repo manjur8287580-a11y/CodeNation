@@ -33,36 +33,43 @@
             JetBrains Mono - data: IDs, timestamps, coordinates, quantities
 */
 :root {
-  /* Surfaces, darkest to lightest */
-  --navy-950: #08111a;
-  --navy-900: #0c1a26;
-  --navy-850: #102331;
-  --navy-800: #152b3b;
-  --navy-700: #1c3a4e;
-  --navy-600: #2a4e64;
-  --line: #223d4c;
-  --line-soft: #18303d;
+  /* High-contrast Antarctic Operations Surfaces */
+  --navy-950: #07111f;
+  --navy-900: #0b1726;
+  --navy-850: #0f2238;
+  --navy-800: #152e4a;
+  --navy-700: #1c3d5e;
+  --navy-600: #26507a;
+  --line: #1e3a52;
+  --line-soft: #132738;
+  --line-bright: #2d5578;
 
-  /* Accent + signal colours */
-  --ice: #6fd6d6;
-  --ice-dim: #3c7a80;
-  --orange: #ff6a3d;
-  --amber: #e8b84b;
-  --green: #4fc98a;
-  --red: #ff5a5a;
-  --blue: #5aa9ff;
-  --violet: #a98bff;
+  /* Polar Blue & Glacier Accents */
+  --polar: #0ea5e9;
+  --polar-light: #38bdf8;
+  --ice: #38bdf8;
+  --ice-dim: #0284c7;
+  --ice-pale: #e0f2fe;
 
-  /* Text, highest to lowest emphasis */
-  --ink-hi: #eaf3f5;
-  --ink-mid: #a5bdc7;
-  --ink-low: #6a8593;
+  /* Semantic Operations Statuses */
+  --orange: #f97316;
+  --amber: #f59e0b;
+  --green: #22c55e;
+  --red: #ef4444;
+  --blue: #38bdf8;
+  --violet: #818cf8;
+
+  /* High-Legibility Polar Typography */
+  --ink-hi: #f8fafc;
+  --ink-mid: #94a3b8;
+  --ink-low: #64748b;
+  --ink-faint: #475569;
 
   --font-display: 'Oswald', 'Arial Narrow', sans-serif;
   --font-body: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
 
-  --radius: 3px;
+  --radius: 4px;
 }
 
 /* ---------- 2. BASE ---------- */
@@ -78,10 +85,6 @@
     padding: 0;
   }
 
-  /* min-height, NOT height. With `height: 100%` the app would be locked to
-     exactly one screen tall and every longer page would spill out of its
-     own box — which quietly breaks anything that needs a real height to
-     measure against, such as the Leaflet map container. */
   html,
   body {
     min-height: 100%;
@@ -94,32 +97,29 @@
     background-color: var(--navy-950);
     color: var(--ink-hi);
     font-family: var(--font-body);
-    font-size: 14px;
+    font-size: 13.5px;
     line-height: 1.5;
     -webkit-font-smoothing: antialiased;
 
-    /* A faint survey grid. Reads as "operations console" without shouting.
-       Note: deliberately NOT background-attachment: fixed. A fixed
-       background forces the browser to repaint the entire page on every
-       scroll frame, and because this grid is uniform it would look
-       identical anyway. */
+    /* High-precision operational telemetry grid */
     background-image:
-      radial-gradient(circle at 12% 8%, rgba(111, 214, 214, 0.05), transparent 42%),
+      radial-gradient(ellipse 80% 50% at 20% 0%, rgba(14, 165, 233, 0.07), transparent 60%),
+      radial-gradient(circle at 85% 15%, rgba(56, 189, 248, 0.04), transparent 40%),
       repeating-linear-gradient(
         0deg,
-        rgba(111, 214, 214, 0.022) 0px,
-        rgba(111, 214, 214, 0.022) 1px,
+        rgba(56, 189, 248, 0.02) 0px,
+        rgba(56, 189, 248, 0.02) 1px,
         transparent 1px,
-        transparent 64px
+        transparent 48px
       ),
       repeating-linear-gradient(
         90deg,
-        rgba(111, 214, 214, 0.022) 0px,
-        rgba(111, 214, 214, 0.022) 1px,
+        rgba(56, 189, 248, 0.02) 0px,
+        rgba(56, 189, 248, 0.02) 1px,
         transparent 1px,
-        transparent 64px
+        transparent 48px
       );
-    background-repeat: no-repeat, repeat, repeat;
+    background-repeat: no-repeat, no-repeat, repeat, repeat;
   }
 
   button {
@@ -127,23 +127,21 @@
     cursor: pointer;
   }
 
-  /* Keyboard users must always be able to see where they are. */
   :focus-visible {
     outline: 2px solid var(--ice);
     outline-offset: 2px;
   }
 
-  /* Scrollbars, styled to match the dark console instead of the OS default. */
   ::-webkit-scrollbar {
-    width: 10px;
-    height: 10px;
+    width: 8px;
+    height: 8px;
   }
   ::-webkit-scrollbar-track {
     background: var(--navy-950);
   }
   ::-webkit-scrollbar-thumb {
     background: var(--navy-700);
-    border-radius: 5px;
+    border-radius: 4px;
     border: 2px solid var(--navy-950);
   }
   ::-webkit-scrollbar-thumb:hover {
@@ -159,26 +157,27 @@
     border: 1px solid var(--line);
     border-radius: var(--radius);
     padding: 18px 20px;
-
-    /* min-width: 0 is essential, not cosmetic.
-       A card is usually a grid or flex item, and those default to
-       `min-width: auto` — meaning they refuse to shrink below the widest
-       thing inside them. A wide table would therefore stretch the card
-       past the edge of a phone screen instead of scrolling inside it.
-       Setting 0 here lets .table-scroll do its job. */
     min-width: 0;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.03);
+    position: relative;
   }
 
   .card-tight {
+    background-color: var(--navy-900);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
     padding: 14px 16px;
     min-width: 0;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.02);
   }
 
-  /* Card that is itself a button/link — lifts slightly on hover. */
+  /* Card that is itself a button/link — lifts slightly on hover */
   .card-interactive {
     transition:
-      border-color 0.14s ease,
-      background-color 0.14s ease;
+      border-color 0.16s ease,
+      background-color 0.16s ease,
+      transform 0.16s ease,
+      box-shadow 0.16s ease;
     cursor: pointer;
     text-align: left;
     width: 100%;
@@ -186,6 +185,8 @@
   .card-interactive:hover {
     border-color: var(--ice-dim);
     background-color: var(--navy-850);
+    transform: translateY(-1px);
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35), 0 0 0 1px rgba(56, 189, 248, 0.15);
   }
 
   .panel-title {
@@ -197,7 +198,8 @@
     font-family: var(--font-display);
     font-size: 15px;
     font-weight: 600;
-    letter-spacing: 0.04em;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
     color: var(--ink-hi);
   }
 
@@ -207,13 +209,14 @@
     font-weight: 400;
     letter-spacing: 0.02em;
     color: var(--ink-low);
+    text-transform: none;
   }
 
-  /* Small uppercase label used above values and section groups. */
+  /* Small uppercase label used above values and section groups */
   .eyebrow {
-    font-size: 10.5px;
+    font-size: 10px;
     font-weight: 600;
-    letter-spacing: 0.09em;
+    letter-spacing: 0.11em;
     text-transform: uppercase;
     color: var(--ink-low);
   }
@@ -223,15 +226,16 @@
     font-family: var(--font-mono);
     font-size: 32px;
     font-weight: 700;
-    line-height: 1;
+    line-height: 1.1;
     color: var(--ink-hi);
     font-variant-numeric: tabular-nums;
+    letter-spacing: -0.02em;
   }
   .stat-value--warn {
     color: var(--amber);
   }
   .stat-value--alert {
-    color: var(--orange);
+    color: var(--red);
   }
   .stat-value--ok {
     color: var(--green);
@@ -241,21 +245,22 @@
   .data-table {
     width: 100%;
     border-collapse: collapse;
-    font-size: 13.5px;
+    font-size: 13px;
   }
   .data-table thead th {
-    padding: 8px 12px;
+    padding: 9px 12px;
     text-align: left;
-    font-size: 10.5px;
+    font-size: 10px;
     font-weight: 600;
-    letter-spacing: 0.08em;
+    letter-spacing: 0.09em;
     text-transform: uppercase;
     color: var(--ink-low);
+    background-color: var(--navy-900);
     border-bottom: 1px solid var(--line);
     white-space: nowrap;
   }
   .data-table tbody td {
-    padding: 11px 12px;
+    padding: 10px 12px;
     border-bottom: 1px solid var(--line-soft);
     color: var(--ink-mid);
     vertical-align: middle;
@@ -263,22 +268,21 @@
   .data-table tbody tr:last-child td {
     border-bottom: none;
   }
+  .data-table tbody tr {
+    transition: background-color 0.12s ease;
+  }
   .data-table tbody tr:hover {
-    background-color: rgba(111, 214, 214, 0.035);
+    background-color: rgba(14, 165, 233, 0.04);
   }
   .data-table .cell-strong {
     color: var(--ink-hi);
     font-weight: 500;
   }
 
-  /* IDs, dates and coordinates must never break across two lines —
-     "EXP-001" split over two rows looks like a bug. */
   .data-table td.mono {
     white-space: nowrap;
   }
 
-  /* Wrapper that lets wide tables scroll sideways on small screens
-     instead of breaking the page layout. */
   .table-scroll {
     overflow-x: auto;
     margin: 0 -20px -18px;
@@ -290,53 +294,53 @@
     display: inline-flex;
     align-items: center;
     gap: 5px;
-    padding: 3px 9px;
+    padding: 2.5px 8px;
     border: 1px solid transparent;
-    border-radius: 20px;
-    font-size: 10.5px;
+    border-radius: 4px;
+    font-size: 10px;
     font-weight: 600;
-    letter-spacing: 0.04em;
+    letter-spacing: 0.06em;
     text-transform: uppercase;
     white-space: nowrap;
   }
   .badge--ok {
-    background-color: rgba(79, 201, 138, 0.12);
-    border-color: rgba(79, 201, 138, 0.32);
+    background-color: rgba(34, 197, 94, 0.12);
+    border-color: rgba(34, 197, 94, 0.32);
     color: var(--green);
   }
   .badge--info {
-    background-color: rgba(111, 214, 214, 0.12);
-    border-color: rgba(111, 214, 214, 0.32);
+    background-color: rgba(14, 165, 233, 0.12);
+    border-color: rgba(14, 165, 233, 0.32);
     color: var(--ice);
   }
   .badge--blue {
-    background-color: rgba(90, 169, 255, 0.12);
-    border-color: rgba(90, 169, 255, 0.32);
+    background-color: rgba(56, 189, 248, 0.12);
+    border-color: rgba(56, 189, 248, 0.32);
     color: var(--blue);
   }
   .badge--warn {
-    background-color: rgba(232, 184, 75, 0.12);
-    border-color: rgba(232, 184, 75, 0.32);
+    background-color: rgba(245, 158, 11, 0.12);
+    border-color: rgba(245, 158, 11, 0.32);
     color: var(--amber);
   }
   .badge--alert {
-    background-color: rgba(255, 106, 61, 0.14);
-    border-color: rgba(255, 106, 61, 0.36);
+    background-color: rgba(249, 115, 22, 0.14);
+    border-color: rgba(249, 115, 22, 0.36);
     color: var(--orange);
   }
   .badge--critical {
-    background-color: rgba(255, 90, 90, 0.16);
-    border-color: rgba(255, 90, 90, 0.42);
+    background-color: rgba(239, 68, 68, 0.16);
+    border-color: rgba(239, 68, 68, 0.42);
     color: var(--red);
   }
   .badge--violet {
-    background-color: rgba(169, 139, 255, 0.13);
-    border-color: rgba(169, 139, 255, 0.34);
+    background-color: rgba(129, 140, 248, 0.13);
+    border-color: rgba(129, 140, 248, 0.34);
     color: var(--violet);
   }
   .badge--muted {
-    background-color: rgba(165, 189, 199, 0.1);
-    border-color: rgba(165, 189, 199, 0.22);
+    background-color: rgba(148, 163, 184, 0.08);
+    border-color: rgba(148, 163, 184, 0.2);
     color: var(--ink-mid);
   }
 
@@ -350,19 +354,19 @@
   }
   .dot--ok {
     background-color: var(--green);
-    box-shadow: 0 0 6px var(--green);
+    box-shadow: 0 0 6px rgba(34, 197, 94, 0.7);
   }
   .dot--warn {
     background-color: var(--amber);
-    box-shadow: 0 0 6px var(--amber);
+    box-shadow: 0 0 6px rgba(245, 158, 11, 0.7);
   }
   .dot--alert {
     background-color: var(--orange);
-    box-shadow: 0 0 6px var(--orange);
+    box-shadow: 0 0 6px rgba(249, 115, 22, 0.7);
   }
   .dot--info {
     background-color: var(--ice);
-    box-shadow: 0 0 6px var(--ice);
+    box-shadow: 0 0 6px rgba(56, 189, 248, 0.7);
   }
   .dot--muted {
     background-color: var(--ink-low);
@@ -374,21 +378,26 @@
     align-items: center;
     justify-content: center;
     gap: 7px;
-    padding: 9px 15px;
+    padding: 8px 14px;
     border: 1px solid var(--ice-dim);
     border-radius: var(--radius);
-    background-color: rgba(111, 214, 214, 0.08);
+    background-color: rgba(14, 165, 233, 0.09);
     color: var(--ice);
-    font-size: 13px;
+    font-size: 12.5px;
     font-weight: 600;
     white-space: nowrap;
     transition:
       background-color 0.14s ease,
       border-color 0.14s ease,
+      transform 0.14s ease,
       opacity 0.14s ease;
   }
   .btn:hover:not(:disabled) {
-    background-color: rgba(111, 214, 214, 0.18);
+    background-color: rgba(14, 165, 233, 0.2);
+    border-color: var(--ice);
+  }
+  .btn:active:not(:disabled) {
+    transform: scale(0.98);
   }
   .btn:disabled {
     opacity: 0.45;
@@ -396,28 +405,29 @@
   }
 
   .btn--alert {
-    border-color: var(--orange);
-    background-color: rgba(255, 106, 61, 0.12);
-    color: var(--orange);
+    border-color: var(--red);
+    background-color: rgba(239, 68, 68, 0.12);
+    color: var(--red);
   }
   .btn--alert:hover:not(:disabled) {
-    background-color: rgba(255, 106, 61, 0.24);
+    background-color: rgba(239, 68, 68, 0.24);
+    border-color: var(--red);
   }
 
   .btn--ghost {
     border-color: var(--line);
-    background-color: transparent;
+    background-color: var(--navy-850);
     color: var(--ink-mid);
   }
   .btn--ghost:hover:not(:disabled) {
-    border-color: var(--ink-low);
+    border-color: var(--line-bright);
     color: var(--ink-hi);
-    background-color: var(--navy-850);
+    background-color: var(--navy-800);
   }
 
   .btn--sm {
     padding: 5px 10px;
-    font-size: 11.5px;
+    font-size: 11px;
   }
 
   /* --- Form fields --- */
@@ -425,53 +435,54 @@
     display: block;
     margin-bottom: 5px;
     font-size: 11px;
-    letter-spacing: 0.04em;
+    font-weight: 600;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
     color: var(--ink-low);
   }
 
   .input {
     width: 100%;
-    padding: 9px 10px;
+    padding: 9px 12px;
     border: 1px solid var(--line);
     border-radius: var(--radius);
-    background-color: var(--navy-800);
+    background-color: var(--navy-850);
     color: var(--ink-hi);
     font-family: var(--font-body);
     font-size: 13px;
-    transition: border-color 0.14s ease;
+    transition: border-color 0.14s ease, box-shadow 0.14s ease;
   }
   .input:focus {
-    border-color: var(--ice-dim);
+    border-color: var(--ice);
+    box-shadow: 0 0 0 2px rgba(14, 165, 233, 0.25);
     outline: none;
   }
   .input::placeholder {
     color: var(--ink-low);
   }
   textarea.input {
-    min-height: 68px;
+    min-height: 72px;
     resize: vertical;
   }
 
-  /* Small inline <select> used inside table rows to change a status. */
+  /* Small inline <select> used inside table rows to change a status */
   .select-inline {
-    padding: 4px 7px;
+    padding: 4px 8px;
     border: 1px solid var(--line);
     border-radius: var(--radius);
-    background-color: var(--navy-800);
+    background-color: var(--navy-850);
     color: var(--ink-hi);
     font-family: var(--font-body);
     font-size: 11.5px;
     cursor: pointer;
+    transition: border-color 0.14s ease;
   }
   .select-inline:focus {
-    border-color: var(--ice-dim);
+    border-color: var(--ice);
+    box-shadow: 0 0 0 2px rgba(14, 165, 233, 0.2);
     outline: none;
   }
 
-  /* A field this role is not allowed to use — see src/lib/roles.js.
-     DIMMED, NOT HIDDEN, and that is the point: a read-only session must
-     still be able to READ the value. Hiding the select would hide the
-     status it is showing, which is information the scientist needs. */
   .input:disabled,
   textarea.input:disabled,
   .select-inline:disabled {
@@ -481,18 +492,20 @@
 
   /* --- Empty / loading / error states --- */
   .state-block {
-    padding: 36px 20px;
+    padding: 40px 24px;
     border: 1px dashed var(--line);
     border-radius: var(--radius);
     text-align: center;
     color: var(--ink-low);
     font-size: 13px;
+    background: rgba(11, 23, 38, 0.4);
   }
   .state-block strong {
     display: block;
-    margin-bottom: 4px;
-    color: var(--ink-mid);
+    margin-bottom: 5px;
+    color: var(--ink-hi);
     font-size: 14px;
+    font-weight: 600;
   }
 
   /* --- Utility text classes --- */
@@ -510,23 +523,22 @@
     color: var(--ink-low);
   }
 
-  /* --- Sidebar navigation ---
-     One button per module. The active one gets a teal left edge, which is
-     how you always know where you are in the console. */
+  /* --- Sidebar navigation --- */
   .nav-item {
     display: flex;
     align-items: center;
     gap: 10px;
     width: 100%;
-    padding: 8px 12px 8px 14px;
+    padding: 8px 12px 8px 12px;
     border: 0;
-    border-left: 2px solid transparent;
+    border-left: 3px solid transparent;
+    border-radius: 0 4px 4px 0;
     background: transparent;
     color: var(--ink-mid);
     font-family: var(--font-body);
     font-size: 13px;
     text-align: left;
-    transition: background-color 0.14s ease, color 0.14s ease;
+    transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease;
   }
   .nav-item:hover {
     background: var(--navy-850);
@@ -534,9 +546,9 @@
   }
   .nav-item--active {
     border-left-color: var(--ice);
-    background: var(--navy-800);
+    background: linear-gradient(90deg, rgba(14, 165, 233, 0.16) 0%, rgba(14, 165, 233, 0.03) 100%);
     color: var(--ink-hi);
-    font-weight: 500;
+    font-weight: 600;
   }
 
   .nav-group-label {
@@ -545,30 +557,33 @@
     color: var(--ink-low);
     font-family: var(--font-display);
     font-size: 10px;
-    font-weight: 500;
-    letter-spacing: 0.14em;
+    font-weight: 600;
+    letter-spacing: 0.16em;
     text-transform: uppercase;
   }
 
-  /* A small count pill on a nav item, e.g. 3 open incidents. */
+  /* Count pill on nav item */
   .nav-count {
     margin-left: auto;
     min-width: 18px;
-    padding: 1px 5px;
-    border-radius: 9px;
+    padding: 1px 6px;
+    border-radius: 10px;
     background: var(--navy-700);
     color: var(--ink-mid);
     font-family: var(--font-mono);
     font-size: 10px;
+    font-weight: 600;
     text-align: center;
   }
   .nav-count--alert {
-    background: rgba(255, 90, 90, 0.16);
+    background: rgba(239, 68, 68, 0.2);
     color: var(--red);
+    border: 1px solid rgba(239, 68, 68, 0.4);
   }
   .nav-count--warn {
-    background: rgba(232, 184, 75, 0.16);
+    background: rgba(245, 158, 11, 0.2);
     color: var(--amber);
+    border: 1px solid rgba(245, 158, 11, 0.4);
   }
 
   /* --- Page header strip above the content --- */
@@ -576,22 +591,22 @@
     margin: 0;
     color: var(--ink-hi);
     font-family: var(--font-display);
-    font-size: 22px;
-    font-weight: 500;
-    letter-spacing: 0.02em;
+    font-size: 21px;
+    font-weight: 600;
+    letter-spacing: 0.05em;
     text-transform: uppercase;
   }
   .page-blurb {
     margin: 2px 0 0;
     color: var(--ink-low);
-    font-size: 12.5px;
+    font-size: 12px;
   }
 
-  /* --- Thin progress bar, used for expedition completion --- */
+  /* --- Thin progress bar --- */
   .progress {
     height: 4px;
     border-radius: 2px;
-    background: var(--navy-700);
+    background: var(--navy-800);
     overflow: hidden;
   }
   .progress > span {
@@ -607,21 +622,23 @@
     background: var(--ink-low);
   }
 
-  /* --- Critical alert banner (Emergency + Dashboard) --- */
+  /* --- Critical alert banner --- */
   .alert-strip {
     display: flex;
     align-items: flex-start;
     gap: 12px;
-    padding: 12px 14px;
-    border: 1px solid rgba(255, 90, 90, 0.4);
-    border-left: 3px solid var(--red);
+    padding: 14px 16px;
+    border: 1px solid rgba(239, 68, 68, 0.4);
+    border-left: 4px solid var(--red);
     border-radius: var(--radius);
-    background: rgba(255, 90, 90, 0.07);
+    background: linear-gradient(90deg, rgba(239, 68, 68, 0.12) 0%, rgba(239, 68, 68, 0.03) 100%);
+    box-shadow: 0 4px 16px rgba(239, 68, 68, 0.08);
   }
   .alert-strip--warn {
-    border-color: rgba(232, 184, 75, 0.4);
+    border-color: rgba(245, 158, 11, 0.4);
     border-left-color: var(--amber);
-    background: rgba(232, 184, 75, 0.07);
+    background: linear-gradient(90deg, rgba(245, 158, 11, 0.12) 0%, rgba(245, 158, 11, 0.03) 100%);
+    box-shadow: 0 4px 16px rgba(245, 158, 11, 0.08);
   }
 
   /* --- A labelled key/value row, used in detail panels --- */

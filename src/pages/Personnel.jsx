@@ -26,19 +26,23 @@
 
 import { useState } from 'react'
 import {
+  Clock,
   MapPin,
   Plus,
   RotateCcw,
   Search,
+  ShieldCheck,
   Siren,
   UserPlus,
   Users,
   X,
 } from 'lucide-react'
 
+import DetailDrawer from '../components/DetailDrawer'
 import Badge from '../components/Badge'
 import DataTable from '../components/DataTable'
 import Panel from '../components/Panel'
+import StatCard from '../components/StatCard'
 import StateBlock from '../components/StateBlock'
 import { useData } from '../store/DataContext'
 import { useAuth } from '../store/AuthContext'
@@ -84,7 +88,7 @@ function checkinClass(iso) {
   return 'text-mid'
 }
 
-export default function Personnel({ goTo }) {
+export default function Personnel({ goTo, viewParams }) {
   const {
     personnel,
     expeditions,
@@ -111,7 +115,12 @@ export default function Personnel({ goTo }) {
     () => (personnel.find((p) => p.status === 'EMERGENCY') || personnel[0])?.id ?? null
   )
 
-  const [filters, setFilters] = useState(NO_FILTERS)
+  const [drawerPerson, setDrawerPerson] = useState(null)
+
+  const [filters, setFilters] = useState(() => ({
+    ...NO_FILTERS,
+    status: viewParams?.filter || 'ALL',
+  }))
   const [showForm, setShowForm] = useState(false)
   const [form, setForm] = useState(EMPTY_FORM)
   const [formError, setFormError] = useState(null)
@@ -236,14 +245,39 @@ export default function Personnel({ goTo }) {
           1. SUMMARY STRIP
           ============================================================ */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-        {summary.map((item) => (
-          <div key={item.label} className="card-tight">
-            <div className="eyebrow">{item.label}</div>
-            <div className={`stat-value ${item.tone ? `stat-value--${item.tone}` : ''}`}>
-              {item.value}
-            </div>
-          </div>
-        ))}
+        <StatCard
+          label="Total Roster"
+          value={stats.personnelTotal}
+          icon={Users}
+          hint="All registered personnel"
+        />
+        <StatCard
+          label="Active Duty"
+          value={countStatus('ACTIVE')}
+          tone="ok"
+          icon={ShieldCheck}
+          hint="In nominal operations"
+        />
+        <StatCard
+          label="In Transit"
+          value={countStatus('IN_TRANSIT')}
+          icon={MapPin}
+          hint="Traverse & field sorties"
+        />
+        <StatCard
+          label="Resting / Off Duty"
+          value={countStatus('RESTING') + countStatus('OFF_DUTY')}
+          icon={Clock}
+          hint="Station rest cycles"
+        />
+        <StatCard
+          label="Emergency"
+          value={stats.personnelEmergency}
+          tone={stats.personnelEmergency > 0 ? 'alert' : undefined}
+          pulse={stats.personnelEmergency > 0}
+          icon={Siren}
+          hint={stats.personnelEmergency > 0 ? 'Requires attention' : 'Nominal status'}
+        />
       </div>
 
       {/* ============================================================
@@ -515,7 +549,10 @@ export default function Personnel({ goTo }) {
             error={error}
             rows={filtered}
             rowKey={(row) => row.id}
-            onRowClick={(row) => setSelectedId(row.id)}
+            onRowClick={(row) => {
+              setSelectedId(row.id)
+              setDrawerPerson(row)
+            }}
             emptyTitle="No personnel match these filters"
             emptyMessage="Try clearing the filters to see the full roster."
             columns={[
@@ -844,6 +881,99 @@ export default function Personnel({ goTo }) {
           this console.
         </div>
       </div>
+      {/* ============================================================
+          6. PERSONNEL DETAIL DRAWER
+          ============================================================ */}
+      {drawerPerson && (
+        <DetailDrawer
+          isOpen={!!drawerPerson}
+          onClose={() => setDrawerPerson(null)}
+          title={drawerPerson.name}
+          subtitle={`${drawerPerson.id} · ${drawerPerson.role}`}
+          icon={Users}
+          badge={<Badge map={PERSONNEL_STATUS} value={drawerPerson.status} />}
+          actions={
+            <>
+              <button
+                type="button"
+                className="btn btn--subtle btn--sm"
+                onClick={() => {
+                  setDrawerPerson(null)
+                  goTo('map')
+                }}
+              >
+                Locate on Map
+              </button>
+              {drawerPerson.expedition_id && (
+                <button
+                  type="button"
+                  className="btn btn--primary btn--sm"
+                  onClick={() => {
+                    setDrawerPerson(null)
+                    goTo('expeditions')
+                  }}
+                >
+                  View Expedition
+                </button>
+              )}
+            </>
+          }
+        >
+          <div className="space-y-4">
+            <div className="rounded border border-[var(--line)] bg-navy-950/40 p-3.5 space-y-2.5">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-low">
+                Field Deployment Details
+              </div>
+              <div className="flex justify-between border-b border-[var(--line)]/50 pb-1.5 text-[12px]">
+                <span className="text-mid">Assigned Expedition:</span>
+                <span className="font-mono text-hi">
+                  {getExpedition(drawerPerson.expedition_id)?.name || 'Unassigned'}
+                </span>
+              </div>
+              <div className="flex justify-between border-b border-[var(--line)]/50 pb-1.5 text-[12px]">
+                <span className="text-mid">Current Station / Camp:</span>
+                <span className="font-mono text-hi">
+                  {getLocation(drawerPerson.location_id)?.name || 'Field Transit'}
+                </span>
+              </div>
+              <div className="flex justify-between border-b border-[var(--line)]/50 pb-1.5 text-[12px]">
+                <span className="text-mid">Blood Group:</span>
+                <span className="font-mono text-[var(--red)] font-bold">{drawerPerson.blood_group || '—'}</span>
+              </div>
+              <div className="flex justify-between border-b border-[var(--line)]/50 pb-1.5 text-[12px]">
+                <span className="text-mid">Sat Phone Comms:</span>
+                <span className="font-mono text-hi">{drawerPerson.satphone || 'Encrypted Channel'}</span>
+              </div>
+              <div className="flex justify-between text-[12px]">
+                <span className="text-mid">Last Check-in:</span>
+                <span className="font-mono text-mid">{timeAgo(drawerPerson.last_checkin)}</span>
+              </div>
+            </div>
+
+            {emergencies.filter((i) => i.personnel_id === drawerPerson.id && i.status !== 'RESOLVED').length > 0 && (
+              <div className="rounded border border-[var(--red)]/40 bg-[var(--red)]/10 p-3.5">
+                <div className="flex items-center gap-2 font-bold uppercase text-[12px] text-[var(--red)]">
+                  <Siren size={15} />
+                  <span>Active Emergency Involving Personnel</span>
+                </div>
+                <p className="mt-1 text-[12px] text-mid">
+                  This operator is linked to an ongoing field incident requiring immediate response coordination.
+                </p>
+                <button
+                  type="button"
+                  className="mt-2.5 btn btn--alert btn--sm"
+                  onClick={() => {
+                    setDrawerPerson(null)
+                    goTo('emergency')
+                  }}
+                >
+                  Open Emergency Protocol
+                </button>
+              </div>
+            )}
+          </div>
+        </DetailDrawer>
+      )}
     </div>
   )
 }

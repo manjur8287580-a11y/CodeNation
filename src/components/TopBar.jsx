@@ -27,49 +27,65 @@ export default function TopBar({ title, blurb, onMenuClick, onAlertClick }) {
 
   return (
     <header
-      className="sticky top-0 z-20 flex items-center gap-3 border-b bg-[var(--navy-900)]/95 px-4 py-3 backdrop-blur sm:px-6"
+      className="sticky top-0 z-20 flex items-center justify-between gap-4 border-b bg-[var(--navy-900)]/90 px-4 py-2.5 backdrop-blur-md sm:px-6"
       style={{ borderColor: 'var(--line)' }}
     >
-      {/* Hamburger — only shown on small screens. */}
-      <button
-        type="button"
-        onClick={onMenuClick}
-        className="shrink-0 text-mid hover:text-hi lg:hidden"
-        aria-label="Open navigation"
-      >
-        <Menu size={20} />
-      </button>
-
-      <div className="min-w-0 flex-1">
-        <h1 className="page-title truncate">{title}</h1>
-        {blurb && <p className="page-blurb hidden truncate sm:block">{blurb}</p>}
-      </div>
-
-      {/* Offline and data provenance indicator */}
-      <div className="hidden lg:block shrink-0">
-        <OfflineIndicator />
-      </div>
-
-      {/* Alert pill. Only appears when there is genuinely something open. */}
-      {stats.criticalAlerts > 0 && (
+      <div className="flex items-center gap-3 min-w-0">
+        {/* Hamburger — only shown on small screens. */}
         <button
           type="button"
-          onClick={onAlertClick}
-          className="badge badge--critical shrink-0"
-          title="Go to Emergency Response"
+          onClick={onMenuClick}
+          className="shrink-0 rounded p-1.5 text-mid hover:bg-[var(--navy-800)] hover:text-hi lg:hidden transition-colors"
+          aria-label="Open navigation"
         >
-          <AlertTriangle size={12} strokeWidth={2.25} className="pulse" />
-          <span className="hidden sm:inline">
-            {stats.criticalAlerts} critical alert{stats.criticalAlerts === 1 ? '' : 's'}
-          </span>
-          <span className="sm:hidden">{stats.criticalAlerts}</span>
+          <Menu size={19} />
         </button>
-      )}
 
-      {/* UTC clock. */}
-      <div className="hidden shrink-0 text-right md:block">
-        <div className="eyebrow">Mission time</div>
-        <div className="mono text-[13px] text-hi">{clock}</div>
+        <div className="min-w-0">
+          <div className="flex items-center gap-2">
+            <h1 className="page-title truncate text-[17px] sm:text-[19px]">{title}</h1>
+            <span className="hidden md:inline-flex items-center gap-1 rounded border border-[var(--ice-dim)]/40 bg-[var(--ice-dim)]/10 px-1.5 py-0.5 text-[9px] font-mono font-bold tracking-wider text-[var(--ice)]">
+              PS 26062
+            </span>
+          </div>
+          {blurb && <p className="page-blurb hidden truncate md:block text-[11.5px]">{blurb}</p>}
+        </div>
+      </div>
+
+      <div className="flex items-center gap-3 shrink-0">
+        {/* Offline and data provenance indicator */}
+        <div className="hidden xl:block">
+          <OfflineIndicator />
+        </div>
+
+        {/* Alert pill. Only appears when there is genuinely something open. */}
+        {stats.criticalAlerts > 0 && (
+          <button
+            type="button"
+            onClick={onAlertClick}
+            className="flex items-center gap-1.5 rounded border border-[var(--red)]/50 bg-[var(--red)]/15 px-2.5 py-1 text-[11px] font-mono font-bold text-[var(--red)] hover:bg-[var(--red)]/25 transition-all shadow-[0_0_12px_rgba(239,68,68,0.2)]"
+            title="Go to Emergency Response"
+          >
+            <AlertTriangle size={13} strokeWidth={2.5} className="pulse" />
+            <span className="hidden sm:inline uppercase tracking-wider">
+              {stats.criticalAlerts} Critical Alert{stats.criticalAlerts === 1 ? '' : 's'}
+            </span>
+            <span className="sm:hidden">{stats.criticalAlerts}</span>
+          </button>
+        )}
+
+        {/* UTC Live Mission clock. */}
+        <div className="flex items-center gap-2 rounded border border-[var(--line)] bg-[var(--navy-950)] px-2.5 py-1 text-right">
+          <span className="inline-block h-2 w-2 rounded-full bg-[var(--green)] shadow-[0_0_6px_var(--green)] animate-pulse" />
+          <div>
+            <div className="text-[8.5px] uppercase font-bold tracking-[0.14em] text-low leading-none">
+              UTC Mission Time
+            </div>
+            <div className="mono text-[12px] font-semibold text-hi leading-tight tracking-wide mt-0.5">
+              {clock}
+            </div>
+          </div>
+        </div>
       </div>
     </header>
   )

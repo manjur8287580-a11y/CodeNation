@@ -32,10 +32,12 @@ import {
   X,
 } from 'lucide-react'
 
+import DetailDrawer from '../components/DetailDrawer'
 import Badge from '../components/Badge'
 import DataTable from '../components/DataTable'
 import HorizontalBarChart from '../components/HorizontalBarChart'
 import Panel from '../components/Panel'
+import StatCard from '../components/StatCard'
 import StateBlock from '../components/StateBlock'
 import { useData } from '../store/DataContext'
 import { useAuth } from '../store/AuthContext'
@@ -79,7 +81,7 @@ function stockPercent(item) {
   return clampPercent((qty / (min * 2)) * 100)
 }
 
-export default function Inventory({ goTo }) {
+export default function Inventory({ goTo, viewParams }) {
   const {
     inventory,
     cargo,
@@ -94,12 +96,16 @@ export default function Inventory({ goTo }) {
 
   const { canManage } = useAuth()
 
-  const [filters, setFilters] = useState(NO_FILTERS)
+  const [filters, setFilters] = useState(() => ({
+    ...NO_FILTERS,
+    stock: viewParams?.filter === 'LOW_STOCK' || viewParams?.filter === 'LOW' ? 'LOW' : 'ALL',
+  }))
   const [showForm, setShowForm] = useState(false)
   const [form, setForm] = useState(EMPTY_FORM)
   const [formError, setFormError] = useState(null)
   const [formSuccess, setFormSuccess] = useState(null)
   const [selectedItemId, setSelectedItemId] = useState(null)
+  const [drawerItem, setDrawerItem] = useState(null)
 
   const categories = useMemo(
     () => [...new Set(inventory.map((i) => i.category).filter(Boolean))].sort(),
@@ -281,31 +287,44 @@ export default function Inventory({ goTo }) {
     <div className="space-y-6">
       {/* ================= 1. SUMMARY STRIP ================= */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-        {[
-          { label: 'Catalog Items', value: stats.inventoryTotal },
-          {
-            label: 'Min Cover Days',
-            value:
-              stockoutOverview.minimumCoverDays !== null
-                ? `${Math.round(stockoutOverview.minimumCoverDays)}d`
-                : '—',
-            tone: stockoutOverview.minimumCoverDays < 7 ? 'alert' : 'ok',
-          },
-          {
-            label: 'Lead-Time Deficits',
-            value: stockoutOverview.criticalDeficits.length,
-            tone: stockoutOverview.criticalDeficits.length > 0 ? 'alert' : 'ok',
-          },
-          { label: 'At or below min', value: stats.lowStockCount, tone: 'warn' },
-          { label: 'Depot Stations', value: stats.inventoryLocations },
-        ].map((item) => (
-          <div key={item.label} className="card-tight">
-            <div className="eyebrow">{item.label}</div>
-            <div className={`stat-value ${item.tone ? `stat-value--${item.tone}` : ''}`}>
-              {item.value}
-            </div>
-          </div>
-        ))}
+        <StatCard
+          label="Catalog Items"
+          value={stats.inventoryTotal}
+          icon={Boxes}
+          hint="Tracked depot lines"
+        />
+        <StatCard
+          label="Min Runway Cover"
+          value={
+            stockoutOverview.minimumCoverDays !== null
+              ? `${Math.round(stockoutOverview.minimumCoverDays)}d`
+              : '—'
+          }
+          tone={stockoutOverview.minimumCoverDays < 7 ? 'alert' : 'ok'}
+          icon={Flame}
+          hint="Shortest station buffer"
+        />
+        <StatCard
+          label="Lead-Time Deficits"
+          value={stockoutOverview.criticalDeficits.length}
+          tone={stockoutOverview.criticalDeficits.length > 0 ? 'alert' : 'ok'}
+          pulse={stockoutOverview.criticalDeficits.length > 0}
+          icon={ShieldAlert}
+          hint="Burn exceeds resupply"
+        />
+        <StatCard
+          label="At / Below Threshold"
+          value={stats.lowStockCount}
+          tone={stats.lowStockCount > 0 ? 'warn' : 'ok'}
+          icon={AlertTriangle}
+          hint="Action recommended"
+        />
+        <StatCard
+          label="Depot Locations"
+          value={stats.inventoryLocations}
+          icon={Truck}
+          hint="Maitri, Bharati & Hubs"
+        />
       </div>
 
       {/* ================= 2. LEAD-TIME DEFICIT WARNING BANNER ================= */}
@@ -661,7 +680,10 @@ export default function Inventory({ goTo }) {
           error={error}
           rows={visible}
           rowKey={(row) => row.id}
-          onRowClick={(row) => setSelectedItemId(row.id)}
+          onRowClick={(row) => {
+            setSelectedItemId(row.id)
+            setDrawerItem(row)
+          }}
           emptyTitle="No stock items match these filters"
           emptyMessage="Clear the filters to view all records."
           columns={[
@@ -1040,6 +1062,119 @@ export default function Inventory({ goTo }) {
           emptyMessage="No items with a minimum quantity set."
         />
       </Panel>
+
+      {/* ============================================================
+          INVENTORY DETAIL DRAWER
+          ============================================================ */}
+      {drawerItem && (
+        <DetailDrawer
+          isOpen={!!drawerItem}
+          onClose={() => setDrawerItem(null)}
+          title={drawerItem.item_name}
+          subtitle={`${drawerItem.id} · ${drawerItem.category}`}
+          icon={Boxes}
+          badge={<Badge map={STOCK_STATUS} value={stockStatus(drawerItem)} />}
+          actions={
+            <>
+              <button
+                type="button"
+                className="btn btn--subtle btn--sm"
+                onClick={() => {
+                  setDrawerItem(null)
+                  goTo('cargo')
+                }}
+              >
+                Dispatch Cargo Resupply
+              </button>
+            </>
+          }
+        >
+          {(() => {
+            const stockout = calculateItemStockout(drawerItem)
+            return (
+              <div className="space-y-4">
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="rounded border border-[var(--line)] bg-navy-950/60 p-3">
+                    <div className="text-[11px] uppercase tracking-wider text-low">Current Stock</div>
+                    <div className="mt-1 font-mono text-[18px] font-bold text-hi">
+                      {drawerItem.quantity} {drawerItem.unit}
+                    </div>
+                    <div className="mt-0.5 text-[11px] text-mid">Safety min: {drawerItem.minimum_quantity} {drawerItem.unit}</div>
+                  </div>
+                  <div className="rounded border border-[var(--line)] bg-navy-950/60 p-3">
+                    <div className="text-[11px] uppercase tracking-wider text-low">Days of Cover</div>
+                    <div className="mt-1 font-mono text-[18px] font-bold text-hi">
+                      {stockout.daysOfCover !== null ? `${Math.round(stockout.daysOfCover)} days` : 'Unlimited'}
+                    </div>
+                    <div className="mt-0.5 text-[11px]" style={{ color: stockout.riskLevel.colour }}>
+                      {stockout.riskLevel.label}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="rounded border border-[var(--line)] bg-navy-950/40 p-3.5 space-y-2">
+                  <div className="text-[11px] font-bold uppercase tracking-wider text-low">
+                    Consumption & Lead Time
+                  </div>
+                  <div className="flex justify-between border-b border-[var(--line)]/50 pb-1.5 text-[12px]">
+                    <span className="text-mid">Station Depot:</span>
+                    <span className="font-mono text-hi">{drawerItem.location}</span>
+                  </div>
+                  <div className="flex justify-between border-b border-[var(--line)]/50 pb-1.5 text-[12px]">
+                    <span className="text-mid">Daily Burn Velocity:</span>
+                    <span className="font-mono text-hi">{drawerItem.average_daily_consumption || '—'} {drawerItem.unit}/day</span>
+                  </div>
+                  <div className="flex justify-between border-b border-[var(--line)]/50 pb-1.5 text-[12px]">
+                    <span className="text-mid">Resupply Lead Time:</span>
+                    <span className="font-mono text-hi">{drawerItem.lead_time_days || 7} days</span>
+                  </div>
+                  <div className="flex justify-between text-[12px]">
+                    <span className="text-mid">Condition:</span>
+                    <span className="font-mono text-hi">{drawerItem.condition || 'GOOD'}</span>
+                  </div>
+                </div>
+
+                {stockout.hasLeadTimeDeficit && (
+                  <div className="rounded border border-[var(--red)]/40 bg-[var(--red)]/10 p-3.5">
+                    <div className="flex items-center gap-1.5 font-bold uppercase text-[11px] text-[var(--red)]">
+                      <AlertTriangle size={14} />
+                      <span>Critical Lead-Time Deficit Detected</span>
+                    </div>
+                    <p className="mt-1 text-[12px] text-hi">
+                      Stockout in {Math.round(stockout.daysOfCover)} days will occur before replacement cargo arriving in {drawerItem.lead_time_days} days!
+                    </p>
+                  </div>
+                )}
+
+                {canManage && (
+                  <div className="rounded border border-[var(--line)] bg-navy-950/40 p-3.5">
+                    <div className="text-[11px] font-bold uppercase tracking-wider text-low">
+                      Manual Stock Adjustment
+                    </div>
+                    <div className="mt-2 flex items-center gap-2">
+                      <button
+                        type="button"
+                        className="btn btn--subtle btn--sm"
+                        onClick={() => adjustInventoryQuantity(drawerItem.id, -10)}
+                      >
+                        <Minus size={12} /> -10
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn--subtle btn--sm"
+                        onClick={() => adjustInventoryQuantity(drawerItem.id, +10)}
+                      >
+                        <Plus size={12} /> +10
+                      </button>
+                      <span className="text-[11px] text-mid ml-2">Quick stock corrections</span>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )
+          })()}
+        </DetailDrawer>
+      )}
     </div>
   )
 }
