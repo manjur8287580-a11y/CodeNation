@@ -63,18 +63,42 @@
 
 import { createContext, useContext, useEffect, useMemo, useState, useCallback } from 'react'
 import demoData from '../data/demoData'
-import { EMERGENCY_STATUS, EMERGENCY_TYPE, SEVERITY, isLowStock, statusLabel, stockStatus } from '../lib/statuses'
+import {
+  CARGO_STATUS,
+  EMERGENCY_STATUS,
+  EMERGENCY_TYPE,
+  SEVERITY,
+  isLowStock,
+  statusLabel,
+  stockStatus,
+} from '../lib/statuses'
 import { nextId } from '../lib/format'
 import { isSupabaseConfigured, supabaseConfig } from '../lib/supabase'
 import { describeDbError } from '../services/db'
 
-/* THE FIVE TABLE SERVICES, imported as whole modules.
-   `import * as expeditionDb` instead of `import { updateExpedition }` for one
-   very practical reason: this file already has functions called
-   updateExpedition, updatePerson, updateCargo and so on, and the services use
-   the same names. Importing them plainly would collide. This way every
-   database call is spelled `expeditionDb.updateExpedition(...)`, which also
-   makes it obvious at a glance which lines talk to the network. */
+/* Pure Deterministic Intelligence Engines */
+import {
+  calculateItemStockout,
+  calculateInventoryStockoutOverview,
+} from '../engines/stockoutEngine'
+import {
+  canTransitionCargo,
+  reconcileCargoDelivery,
+  getCargoProgressPercent,
+  getNextCargoAction,
+} from '../engines/cargoLifecycle'
+import {
+  calculateExpeditionReadiness,
+  READINESS_LEVEL,
+} from '../engines/readinessEngine'
+import { generateSystemAlerts } from '../engines/alertEngine'
+import {
+  evaluateAssetMaintenance,
+  evaluateStationAssets,
+} from '../engines/maintenanceEngine'
+import { fetchWeather } from '../services/weatherService'
+
+/* THE FIVE TABLE SERVICES, imported as whole modules. */
 import * as expeditionDb from '../services/expeditionService'
 import * as personnelDb from '../services/personnelService'
 import * as cargoDb from '../services/cargoService'
@@ -94,8 +118,7 @@ export const DATA_SOURCE = {
 
 export function DataProvider({ children }) {
   /* ---------- 1. THE RAW DATA ----------
-     One useState per table. This mirrors the five database tables we
-     will create in Supabase later, plus locations and the activity log. */
+     One useState per table / domain entity. */
   const [locations, setLocations] = useState(demoData.locations)
   const [expeditions, setExpeditions] = useState(demoData.expeditions)
   const [personnel, setPersonnel] = useState(demoData.personnel)
@@ -103,6 +126,49 @@ export function DataProvider({ children }) {
   const [inventory, setInventory] = useState(demoData.inventory)
   const [emergencies, setEmergencies] = useState(demoData.emergencies)
   const [activityLog, setActivityLog] = useState(demoData.activityLog)
+  const [assets, setAssets] = useState(demoData.assets || [])
+  const [personnelMovements, setPersonnelMovements] = useState(demoData.personnelMovements || [])
+  const [compliance, setCompliance] = useState(demoData.compliance || [])
+
+  /* Telemetry and Network Connectivity */
+  const [weatherByLocation, setWeatherByLocation] = useState({})
+  const [isOnline, setIsOnline] = useState(typeof navigator !== 'undefined' ? navigator.onLine : true)
+  const [lastSyncTime, setLastSyncTime] = useState(new Date().toISOString())
+  const [pendingSyncCount, setPendingSyncCount] = useState(0)
+
+  /* Monitor physical connectivity */
+  useEffect(() => {
+    const handleOnline = () => {
+      setIsOnline(true)
+      setLastSyncTime(new Date().toISOString())
+    }
+    const handleOffline = () => setIsOnline(false)
+    window.addEventListener('online', handleOnline)
+    window.addEventListener('offline', handleOffline)
+    return () => {
+      window.removeEventListener('online', handleOnline)
+      window.removeEventListener('offline', handleOffline)
+    }
+  }, [])
+
+  /* Periodically seed weather telemetry into cache for readiness evaluation */
+  useEffect(() => {
+    let active = true
+    const fixedSites = locations.filter((l) => l.type === 'STATION' || l.type === 'CAMP')
+    fetchWeather(fixedSites)
+      .then((results) => {
+        if (!active || !results) return
+        const map = {}
+        results.forEach((w) => {
+          map[w.locationId] = w
+        })
+        setWeatherByLocation(map)
+      })
+      .catch(() => {})
+    return () => {
+      active = false
+    }
+  }, [locations])
 
   /* ---------- 2. LOADING / ERROR STATE ----------
      Master prompt section 15 asks every data operation to have a loading,
@@ -441,17 +507,154 @@ export function DataProvider({ children }) {
 
   const updateCargo = useCallback(
     (id, changes) => {
-      setCargo((prev) => prev.map((c) => (c.id === id ? { ...c, ...changes } : c)))
+      let targetItem = null
+      setCargo((prev) =>
+        prev.map((c) => {
+          if (c.id !== id) return c
+          targetItem = { ...c, ...changes }
+          return targetItem
+        })
+      )
+
+      if (!targetItem) {
+        targetItem = cargo.find((c) => c.id === id)
+        if (targetItem) targetItem = { ...targetItem, ...changes }
+      }
+
       if (changes.status) {
-        const item = cargo.find((c) => c.id === id)
         logActivity(
           'CARGO',
-          `${id}${item ? ` ${item.item_name}` : ''} marked ${changes.status.replace('_', ' ')}`
+          `${id}${targetItem ? ` ${targetItem.item_name}` : ''} marked ${changes.status.replace('_', ' ')}`
         )
+
+        // PRIORITY 0: Cargo <-> Inventory Integration
+        // When cargo is DELIVERED or ARRIVED, reconcile into station inventory
+        if (
+          (changes.status === 'DELIVERED' || changes.status === 'ARRIVED') &&
+          targetItem &&
+          !targetItem.reconciled_with_inventory
+        ) {
+          setInventory((prevInv) => {
+            const { updatedInventory, affectedItem, reconciled } = reconcileCargoDelivery(
+              targetItem,
+              prevInv
+            )
+            if (reconciled && affectedItem) {
+              logActivity(
+                'INVENTORY',
+                `Consignment ${id} received at ${targetItem.destination}: +${targetItem.quantity} ${targetItem.unit || 'units'} of ${targetItem.item_name} stocked in`
+              )
+              setCargo((crg) =>
+                crg.map((c) =>
+                  c.id === id
+                    ? { ...c, reconciled_with_inventory: true, delivered_at: new Date().toISOString() }
+                    : c
+                )
+              )
+              return updatedInventory
+            }
+            return prevInv
+          })
+        }
       }
+
       pushToDatabase(`consignment ${id}`, () => cargoDb.updateCargo(id, changes))
     },
     [cargo, logActivity, pushToDatabase]
+  )
+
+  /* --- ASSETS & MACHINERY --- */
+  const addAsset = useCallback(
+    (fields) => {
+      const record = {
+        id: nextId(assets, 'AST'),
+        operating_hours: 0,
+        maintenance_threshold: 500,
+        condition: 'GOOD',
+        operational_status: 'OPERATIONAL',
+        last_serviced: new Date().toISOString(),
+        ...fields,
+      }
+      setAssets((prev) => [...prev, record])
+      logActivity('ASSETS', `${record.name} registered at ${record.location_id}`)
+      return record
+    },
+    [assets, logActivity]
+  )
+
+  const updateAsset = useCallback(
+    (id, changes) => {
+      setAssets((prev) => prev.map((a) => (a.id === id ? { ...a, ...changes } : a)))
+      if (changes.operational_status || changes.condition) {
+        logActivity('ASSETS', `Asset ${id} status updated to ${changes.operational_status || changes.condition}`)
+      }
+    },
+    [logActivity]
+  )
+
+  const logAssetMaintenance = useCallback(
+    (id, notes = '') => {
+      const stamp = new Date().toISOString()
+      setAssets((prev) =>
+        prev.map((a) =>
+          a.id === id
+            ? {
+                ...a,
+                operating_hours: 0,
+                last_serviced: stamp,
+                condition: 'GOOD',
+                operational_status: 'OPERATIONAL',
+                maintenance_notes: notes,
+              }
+            : a
+        )
+      )
+      const asset = assets.find((a) => a.id === id)
+      logActivity('ASSETS', `Maintenance completed for ${asset ? asset.name : id}. Service hours reset to 0.`)
+    },
+    [assets, logActivity]
+  )
+
+  /* --- PERSONNEL MOVEMENTS --- */
+  const addPersonnelMovement = useCallback(
+    (fields) => {
+      const record = {
+        id: nextId(personnelMovements, 'MOV'),
+        departure_time: new Date().toISOString(),
+        status: 'SCHEDULED',
+        ...fields,
+      }
+      setPersonnelMovements((prev) => [record, ...prev])
+      logActivity('PERSONNEL', `Movement scheduled: ${record.name} (${record.origin} → ${record.destination})`)
+      return record
+    },
+    [personnelMovements, logActivity]
+  )
+
+  const updateMovementStatus = useCallback(
+    (id, status) => {
+      setPersonnelMovements((prev) =>
+        prev.map((m) =>
+          m.id === id
+            ? {
+                ...m,
+                status,
+                actual_arrival: status === 'ARRIVED' ? new Date().toISOString() : m.actual_arrival,
+              }
+            : m
+        )
+      )
+      const movement = personnelMovements.find((m) => m.id === id)
+      if (movement) {
+        if (status === 'IN_TRANSIT') {
+          updatePerson(movement.personnel_id, { status: 'IN_TRANSIT' })
+        } else if (status === 'ARRIVED') {
+          updatePerson(movement.personnel_id, { status: 'ACTIVE', location_id: movement.destination })
+        }
+        logActivity('PERSONNEL', `Movement ${id} (${movement.name}) marked ${status.replace('_', ' ')}`)
+      }
+    },
+    [personnelMovements, updatePerson, logActivity]
   )
 
   /* --- INVENTORY ---
@@ -547,11 +750,6 @@ export function DataProvider({ children }) {
             p.id === record.personnel_id ? { ...p, status: 'EMERGENCY', last_updated: stamp } : p
           )
         )
-        /* AND THE SAME CHANGE IS SAVED. This is a SECOND write, to a second
-           table, from one button press — and it has to be here, because this
-           status change does not go through updatePerson(). Miss it and the
-           demo's centrepiece half-persists: refresh the page and the incident
-           is still there but the person it happened to looks fine. */
         pushToDatabase('the affected person’s status', () =>
           personnelDb.updatePerson(record.personnel_id, {
             status: 'EMERGENCY',
@@ -560,10 +758,6 @@ export function DataProvider({ children }) {
         )
       }
 
-      /* statusLabel() rather than the raw key, so the line reads "Weather
-         Hazard" and not "WEATHER". Every type used to be a single word, so
-         printing the key looked fine until the Weather module started
-         filing incidents of type WEATHER — whose label is two words. */
       logActivity(
         'EMERGENCY',
         `${record.id} declared — ${statusLabel(EMERGENCY_TYPE, record.type)}, ${record.location} (${statusLabel(SEVERITY, record.severity)})`
@@ -576,28 +770,12 @@ export function DataProvider({ children }) {
   const updateEmergency = useCallback(
     (id, changes) => {
       const incident = emergencies.find((e) => e.id === id)
-
-      /* THE TIMESTAMPS ARE WORKED OUT HERE, NOT INSIDE setEmergencies.
-         They used to be computed inside the mapper, which was fine while the
-         screen was the only place they went. Now they also have to be sent to
-         the database, and a value computed inside a setState updater is not
-         available out here to send. So the whole patch is built first, then
-         handed to both. */
       const patch = { ...changes }
 
       if (changes.status === 'RESOLVED' && !incident?.resolved_at) {
         patch.resolved_at = new Date().toISOString()
       }
 
-      /* The same idea for the moment a team picked the incident up.
-         "How long until somebody acknowledged it" is the number an
-         emergency service is actually judged on, and it cannot be
-         worked out afterwards from the record — it only exists if it
-         is stamped here, at the moment it happens.
-
-         The `!incident.acknowledged_at` guard means a second edit does
-         not move the stamp. The first acknowledgement is the one that
-         counts. */
       if (changes.status === 'RESPONDING' && !incident?.acknowledged_at) {
         patch.acknowledged_at = new Date().toISOString()
       }
@@ -616,9 +794,6 @@ export function DataProvider({ children }) {
               p.id === incident.personnel_id ? { ...p, status: 'ACTIVE', last_updated: stamp } : p
             )
           )
-          /* Saved for the same reason the flip to EMERGENCY is saved: it is a
-             change to a person made from the Emergency page, so nothing else
-             is going to write it. */
           pushToDatabase('the released person’s status', () =>
             personnelDb.updatePerson(incident.personnel_id, {
               status: 'ACTIVE',
@@ -629,9 +804,6 @@ export function DataProvider({ children }) {
       }
 
       if (changes.status) {
-        /* statusLabel() for the same reason reportEmergency() uses it: the
-           raw key would print "RESPONDING" in a log whose every other line
-           is written in plain words. */
         logActivity(
           'EMERGENCY',
           `${id} status changed to ${statusLabel(EMERGENCY_STATUS, changes.status)}`
@@ -642,8 +814,187 @@ export function DataProvider({ children }) {
   )
 
   /* ============================================================
-     6. DERIVED STATISTICS — calculated, never stored.
-        This object is what the Dashboard cards read.
+     6. ADVANCED DECISION SUPPORT & INTELLIGENCE ENGINES
+     ============================================================ */
+  // Stockout overview with lead-time deficit analysis
+  const stockoutOverview = useMemo(() => {
+    return calculateInventoryStockoutOverview(inventory, cargo)
+  }, [inventory, cargo])
+
+  // Asset evaluation with service hours
+  const assetOverview = useMemo(() => {
+    return evaluateStationAssets(assets)
+  }, [assets])
+
+  // Deterministic 5-factor expedition readiness
+  const readinessByExpedition = useMemo(() => {
+    const map = {}
+    expeditions.forEach((exp) => {
+      const weatherAssessment = weatherByLocation[exp.location_id] || null
+      map[exp.id] = calculateExpeditionReadiness({
+        expedition: exp,
+        personnel,
+        cargo,
+        inventory,
+        emergencies,
+        weatherAssessment,
+        assets,
+      })
+    })
+    return map
+  }, [expeditions, personnel, cargo, inventory, emergencies, weatherByLocation, assets])
+
+  // Centralized prioritized alerts across entire system
+  const systemAlerts = useMemo(() => {
+    return generateSystemAlerts({
+      emergencies,
+      inventory,
+      cargo,
+      expeditions,
+      assets,
+      weatherByStation: weatherByLocation,
+      readinessByExpedition,
+    })
+  }, [emergencies, inventory, cargo, expeditions, assets, weatherByLocation, readinessByExpedition])
+
+  const criticalAlerts = useMemo(
+    () => systemAlerts.filter((a) => a.severity === 'CRITICAL'),
+    [systemAlerts]
+  )
+  const warningAlerts = useMemo(
+    () => systemAlerts.filter((a) => a.severity === 'WARNING'),
+    [systemAlerts]
+  )
+
+  /* ============================================================
+     7. DETERMINISTIC HACKATHON DEMO SCENARIOS
+     ============================================================ */
+  const runDemoScenario = useCallback(
+    (scenarioKey) => {
+      switch (scenarioKey) {
+        case 'MEDICAL_EMERGENCY': {
+          const newEmg = {
+            id: `INC-${Date.now().toString().slice(-3)}`,
+            type: 'MEDICAL',
+            severity: 'CRITICAL',
+            location: 'Maitri Sector B (Traverse Route)',
+            location_id: 'LOC-MAITRI',
+            latitude: -70.7455,
+            longitude: 11.5874,
+            description:
+              'Compound leg fracture sustained during ice-shelf crevasse crossing. Immediate medevac requested.',
+            status: 'ACTIVE',
+            reported_at: new Date().toISOString(),
+            assigned_team: 'Maitri Rapid Response Alpha',
+            personnel_id: 'P-007',
+            expedition_id: 'EXP-001',
+          }
+          setEmergencies((prev) => [newEmg, ...prev])
+          setPersonnel((prev) =>
+            prev.map((p) =>
+              p.id === 'P-007'
+                ? { ...p, status: 'EMERGENCY', last_updated: new Date().toISOString() }
+                : p
+            )
+          )
+          logActivity(
+            'EMERGENCY',
+            'DEMO: Critical Medical Emergency declared for Rahul Sharma (P-007) at Maitri Sector B'
+          )
+          break
+        }
+
+        case 'FUEL_SHORTAGE': {
+          setInventory((prev) =>
+            prev.map((i) =>
+              i.id === 'I-003'
+                ? {
+                    ...i,
+                    quantity: 850,
+                    updated_at: new Date().toISOString(),
+                  }
+                : i
+            )
+          )
+          logActivity(
+            'INVENTORY',
+            'DEMO: Fuel reserve depleted to 850 L at Maitri Station — Critical Shortage Risk (2.6 days cover remaining)'
+          )
+          break
+        }
+
+        case 'EXTREME_WEATHER': {
+          setWeatherByLocation((prev) => ({
+            ...prev,
+            'LOC-BHARATI': {
+              locationId: 'LOC-BHARATI',
+              locationName: 'Bharati Station',
+              opsWindow: 'GROUNDED',
+              temperature: -38.5,
+              windSpeed: 94,
+              windGusts: 112,
+              weatherCode: 75,
+              source: 'SIMULATED',
+            },
+          }))
+          logActivity(
+            'WEATHER',
+            'DEMO: Severe blizzard telemetry detected at Bharati Station (Gusts 112 km/h) — Station GROUNDED'
+          )
+          break
+        }
+
+        case 'CARGO_DELAY': {
+          setCargo((prev) =>
+            prev.map((c) =>
+              c.id === 'C-105'
+                ? {
+                    ...c,
+                    status: 'DELAYED',
+                    delay_reason:
+                      'Air corridor closed at Novo Runway due to whiteout and rotary-wing icing.',
+                  }
+                : c
+            )
+          )
+          logActivity(
+            'CARGO',
+            'DEMO: C-105 Generator Spare Parts marked DELAYED at Novo Runway (Crosswinds above rotary limits)'
+          )
+          break
+        }
+
+        case 'NOMINAL_RESET': {
+          setLocations(demoData.locations)
+          setExpeditions(demoData.expeditions)
+          setPersonnel(demoData.personnel)
+          setCargo(demoData.cargo)
+          setInventory(demoData.inventory)
+          setEmergencies(demoData.emergencies)
+          setAssets(demoData.assets || [])
+          setPersonnelMovements(demoData.personnelMovements || [])
+          setCompliance(demoData.compliance || [])
+          setActivityLog([
+            {
+              id: `A-${Date.now()}`,
+              at: new Date().toISOString(),
+              kind: 'SYSTEM',
+              message: 'Console telemetry and records reset to nominal operating baseline.',
+            },
+            ...demoData.activityLog,
+          ])
+          break
+        }
+
+        default:
+          break
+      }
+    },
+    [logActivity]
+  )
+
+  /* ============================================================
+     8. DERIVED STATISTICS — calculated, never stored.
      ============================================================ */
   const stats = useMemo(() => {
     const lowStockItems = inventory.filter(isLowStock)
@@ -652,13 +1003,15 @@ export function DataProvider({ children }) {
     const respondingEmergencies = emergencies.filter((e) => e.status === 'RESPONDING')
     const openEmergencies = emergencies.filter((e) => e.status !== 'RESOLVED')
 
+    const criticalDeficitItems = stockoutOverview.criticalDeficits
+
     return {
       /* Expeditions */
       expeditionsTotal: expeditions.length,
       expeditionsActive: expeditions.filter((e) => e.status === 'ACTIVE').length,
       expeditionsPlanning: expeditions.filter((e) => e.status === 'PLANNING').length,
 
-      /* Personnel — "deployed" means everyone not off duty. */
+      /* Personnel */
       personnelTotal: personnel.length,
       personnelDeployed: personnel.filter((p) => p.status !== 'OFF_DUTY').length,
       personnelInTransit: personnel.filter((p) => p.status === 'IN_TRANSIT').length,
@@ -668,34 +1021,53 @@ export function DataProvider({ children }) {
       cargoTotal: cargo.length,
       cargoInTransit: cargo.filter((c) => c.status === 'IN_TRANSIT').length,
       cargoDelayed: cargo.filter((c) => c.status === 'DELAYED').length,
-      cargoArrived: cargo.filter((c) => c.status === 'ARRIVED').length,
-      cargoCritical: cargo.filter((c) => c.priority === 'CRITICAL' && c.status !== 'ARRIVED')
-        .length,
+      cargoArrived: cargo.filter((c) => c.status === 'ARRIVED' || c.status === 'DELIVERED').length,
+      cargoCritical: cargo.filter((c) => c.priority === 'CRITICAL' && c.status !== 'ARRIVED' && c.status !== 'DELIVERED').length,
 
-      /* Inventory */
+      /* Inventory & Stockout */
       inventoryTotal: inventory.length,
       lowStockCount: lowStockItems.length,
       outOfStockCount: outOfStockItems.length,
+      criticalStockoutCount: criticalDeficitItems.length,
       lowStockItems,
       inventoryLocations: new Set(inventory.map((i) => i.location)).size,
+      minimumCoverDays: stockoutOverview.minimumCoverDays,
 
-      /* Emergencies */
+      /* Assets */
+      assetsTotal: assets.length,
+      assetsOverdueMaintenance: assetOverview.overdueCount,
+      assetsDueSoonMaintenance: assetOverview.dueSoonCount,
+
+      /* Emergencies & Critical Alerts */
       emergenciesActive: activeEmergencies.length,
       emergenciesResponding: respondingEmergencies.length,
       emergenciesOpen: openEmergencies.length,
       activeEmergencies,
       openEmergencies,
 
-      /* The single "Critical Alerts" number on the dashboard:
-         open incidents + items that have run out entirely. */
-      criticalAlerts: openEmergencies.length + outOfStockItems.length,
+      /* Centralized alert counts */
+      criticalAlerts: criticalAlerts.length,
+      warningAlerts: warningAlerts.length,
+      totalAlerts: systemAlerts.length,
     }
-  }, [expeditions, personnel, cargo, inventory, emergencies])
+  }, [
+    expeditions,
+    personnel,
+    cargo,
+    inventory,
+    emergencies,
+    assets,
+    stockoutOverview,
+    assetOverview,
+    criticalAlerts,
+    warningAlerts,
+    systemAlerts,
+  ])
 
-  /* ---------- 7. HAND EVERYTHING TO THE APP ---------- */
+  /* ---------- 9. HAND EVERYTHING TO THE APP ---------- */
   const value = useMemo(
     () => ({
-      /* raw data */
+      /* raw domain data */
       locations,
       expeditions,
       personnel,
@@ -703,13 +1075,19 @@ export function DataProvider({ children }) {
       inventory,
       emergencies,
       activityLog,
+      assets,
+      personnelMovements,
+      compliance,
 
-      /* status of the data itself */
+      /* status of the data itself & network telemetry */
       loading,
       error,
       source,
       setError,
       setSource,
+      isOnline,
+      lastSyncTime,
+      pendingSyncCount,
 
       /* the database, and whether it is behaving */
       dbNotice,
@@ -718,8 +1096,17 @@ export function DataProvider({ children }) {
       databaseConfigured: isSupabaseConfigured(),
       databaseMessage: supabaseConfig.message,
 
-      /* calculated numbers */
+      /* calculated statistics */
       stats,
+
+      /* advanced decision support and intelligence */
+      stockoutOverview,
+      assetOverview,
+      readinessByExpedition,
+      systemAlerts,
+      criticalAlerts,
+      warningAlerts,
+      weatherByLocation,
 
       /* lookups */
       getExpedition,
@@ -741,7 +1128,15 @@ export function DataProvider({ children }) {
       adjustInventoryQuantity,
       reportEmergency,
       updateEmergency,
+      addAsset,
+      updateAsset,
+      logAssetMaintenance,
+      addPersonnelMovement,
+      updateMovementStatus,
       logActivity,
+
+      /* hackathon demo controller */
+      runDemoScenario,
     }),
     [
       locations,
@@ -751,13 +1146,26 @@ export function DataProvider({ children }) {
       inventory,
       emergencies,
       activityLog,
+      assets,
+      personnelMovements,
+      compliance,
       loading,
       error,
       source,
+      isOnline,
+      lastSyncTime,
+      pendingSyncCount,
       dbNotice,
       dismissDbNotice,
       reload,
       stats,
+      stockoutOverview,
+      assetOverview,
+      readinessByExpedition,
+      systemAlerts,
+      criticalAlerts,
+      warningAlerts,
+      weatherByLocation,
       getExpedition,
       getLocation,
       getPerson,
@@ -775,7 +1183,13 @@ export function DataProvider({ children }) {
       adjustInventoryQuantity,
       reportEmergency,
       updateEmergency,
+      addAsset,
+      updateAsset,
+      logAssetMaintenance,
+      addPersonnelMovement,
+      updateMovementStatus,
       logActivity,
+      runDemoScenario,
     ]
   )
 

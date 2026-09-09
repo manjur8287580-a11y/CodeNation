@@ -40,6 +40,7 @@ import {
   Crosshair,
   Layers,
   MapPin,
+  Package,
   Radio,
   Users,
 } from 'lucide-react'
@@ -49,6 +50,7 @@ import Badge from '../components/Badge'
 import StateBlock from '../components/StateBlock'
 import { useData } from '../store/DataContext'
 import {
+  CARGO_STATUS,
   EMERGENCY_STATUS,
   EMERGENCY_TYPE,
   LOCATION_TYPE,
@@ -56,7 +58,7 @@ import {
   SEVERITY,
   statusLabel,
 } from '../lib/statuses'
-import { formatCoords, timeAgo } from '../lib/format'
+import { formatCoords, formatDate, timeAgo } from '../lib/format'
 
 /* ============================================================
    CONSTANTS
@@ -196,6 +198,7 @@ export default function MapView({ goTo }) {
     locations,
     personnel,
     emergencies,
+    cargo,
     loading,
     error,
     getPerson,
@@ -207,9 +210,9 @@ export default function MapView({ goTo }) {
   const [region, setRegion] = useState('ALL')
 
   /* Which marker layers are switched on. */
-  const [show, setShow] = useState({ sites: true, people: true, incidents: true })
+  const [show, setShow] = useState({ sites: true, people: true, incidents: true, cargo: true })
 
-  /* What is open in the detail panel: { kind: 'site'|'person'|'incident', id }. */
+  /* What is open in the detail panel: { kind: 'site'|'person'|'incident'|'cargo', id }. */
   const [selected, setSelected] = useState(null)
 
   /* Set to true once the Leaflet map exists, so the marker-drawing effect
@@ -227,6 +230,39 @@ export default function MapView({ goTo }) {
     [emergencies]
   )
   const personPositions = useMemo(() => spreadPositions(people), [people])
+
+  /* Cargo currently in transit or dispatched with known locations */
+  const inTransitCargo = useMemo(() => {
+    return cargo
+      .filter(
+        (c) =>
+          c.status === 'IN_TRANSIT' ||
+          c.status === 'DISPATCHED' ||
+          c.status === 'DELAYED'
+      )
+      .map((c) => {
+        const origin = locations.find(
+          (l) =>
+            l.name.toLowerCase() === c.location.toLowerCase() ||
+            l.id.toLowerCase() === (c.location_id || '').toLowerCase()
+        )
+        const dest = locations.find(
+          (l) => l.name.toLowerCase() === c.destination.toLowerCase()
+        )
+        if (origin && dest && hasCoords(origin) && hasCoords(dest)) {
+          const midLat = (Number(origin.latitude) + Number(dest.latitude)) / 2
+          const midLng = (Number(origin.longitude) + Number(dest.longitude)) / 2
+          return {
+            ...c,
+            originCoords: [Number(origin.latitude), Number(origin.longitude)],
+            destCoords: [Number(dest.latitude), Number(dest.longitude)],
+            midCoords: [midLat, midLng],
+          }
+        }
+        return null
+      })
+      .filter(Boolean)
+  }, [cargo, locations])
 
   /* ---------- EFFECT 1: CREATE THE MAP (once) ---------- */
   useEffect(() => {
@@ -334,10 +370,37 @@ export default function MapView({ goTo }) {
       })
     }
 
+    /* --- cargo in transit --- */
+    if (show.cargo) {
+      inTransitCargo.forEach((c) => {
+        const isSelected = selected?.kind === 'cargo' && selected.id === c.id
+        const color = c.status === 'DELAYED' ? 'var(--orange)' : 'var(--amber)'
+
+        // Corridor transit track
+        L.polyline([c.originCoords, c.destCoords], {
+          color,
+          weight: 2,
+          opacity: 0.65,
+          dashArray: '4, 8',
+        }).addTo(layer)
+
+        const marker = L.marker(c.midCoords, {
+          icon: pinIcon('cargo', color, 11, isSelected),
+          zIndexOffset: 400,
+        })
+        marker.bindTooltip(
+          textTooltip(`${c.item_name} (${c.id}) · → ${c.destination}`),
+          { direction: 'top', offset: [0, -8] }
+        )
+        marker.on('click', () => setSelected({ kind: 'cargo', id: c.id }))
+        marker.addTo(layer)
+      })
+    }
+
     return () => {
       layer.remove()
     }
-  }, [mapReady, sites, people, openIncidents, personPositions, show, selected])
+  }, [mapReady, sites, people, openIncidents, inTransitCargo, personPositions, show, selected])
 
   /* ---------- EFFECT 3: MOVE THE CAMERA WHEN THE THEATRE CHANGES ---------- */
   useEffect(() => {
@@ -357,52 +420,31 @@ export default function MapView({ goTo }) {
     if (show.incidents) {
       openIncidents.forEach((e) => collect(Number(e.latitude), Number(e.longitude)))
     }
+    if (show.cargo) {
+      inTransitCargo.forEach((c) => collect(c.midCoords[0], c.midCoords[1]))
+    }
 
     if (!points.length) return
 
-    /* Leaflet works out the zoom from how big it THINKS the container is.
-       If the surrounding layout settled after the map was created, that
-       guess is stale and the view ends up cropped — so we make it
-       re-measure before fitting. */
     map.invalidateSize()
 
-    /* Padding is in PIXELS, not degrees. Degree-based padding (.pad())
-       looks fine over one station but pushes past the poles once the
-       bounds span Goa to Antarctica, which makes the fit impossible.
-
-       animate:false is deliberate, and it took a while to find. An
-       animated fit slides the map with a CSS transition, and Leaflet only
-       finishes the move when that transition reports back. Redrawing the
-       markers straight afterwards cancels the transition, so the report
-       never arrives: the map is left parked half way while Leaflet
-       believes it has arrived, and every marker is drawn a few hundred
-       pixels off. Switching theatre now cuts straight to the new view,
-       which is also easier to follow across a 150-degree jump. */
     map.fitBounds(L.latLngBounds(points), {
       padding: [26, 26],
       maxZoom: 9,
       animate: false,
     })
-  }, [mapReady, region, sites, people, openIncidents, show])
+  }, [mapReady, region, sites, people, openIncidents, inTransitCargo, show])
 
   /* ---------- CLICKING A LIST ENTRY MOVES THE CHART THERE ---------- */
   const focusOn = (kind, id, lat, lng) => {
     setSelected({ kind, id })
     const map = mapRef.current
     if (map && Number.isFinite(lat) && Number.isFinite(lng)) {
-      /* setView, not flyTo, for the same reason the theatre fit above is
-         not animated: selecting a record re-renders this page, and the
-         re-render interrupts Leaflet's glide part-way through, which left
-         the chart frozen at the wrong place. An instant move always
-         lands. Zoom 7 is close enough to separate people at one station. */
       map.setView([lat, lng], Math.max(map.getZoom(), 7), { animate: false })
     }
   }
 
-  /* ---------- THE DETAIL PANEL CONTENTS ----------
-     Every marker type is turned into the same simple shape — a title, a
-     badge, some key/value rows — so the panel is written once instead of
-     three times. */
+  /* ---------- THE DETAIL PANEL CONTENTS ---------- */
   const detail = useMemo(() => {
     if (!selected) return null
 
@@ -422,7 +464,6 @@ export default function MapView({ goTo }) {
           ...(site.capacity ? [{ label: 'Capacity', value: `${site.capacity}` }] : []),
         ],
         note: site.notes,
-        /* Real published positions for the stations; the vessels are not. */
         positionIsReal: site.type !== 'VESSEL',
         action: here.length > 0 && (
           <button type="button" className="btn btn--ghost btn--sm" onClick={() => goTo('personnel')}>
@@ -458,6 +499,32 @@ export default function MapView({ goTo }) {
       }
     }
 
+    if (selected.kind === 'cargo') {
+      const item = cargo.find((c) => c.id === selected.id)
+      if (!item) return null
+      return {
+        kind: 'Cargo In Transit',
+        title: item.item_name,
+        badge: <Badge map={CARGO_STATUS} value={item.status} dot />,
+        coords: `${item.location} → ${item.destination}`,
+        rows: [
+          { label: 'Reference', value: item.id },
+          { label: 'Priority', value: item.priority },
+          { label: 'Quantity', value: `${item.quantity} ${item.unit}` },
+          { label: 'Weight', value: item.weight_kg ? `${item.weight_kg} kg` : '—' },
+          { label: 'ETA', value: formatDate(item.eta) },
+          ...(item.delay_reason ? [{ label: 'Delay Cause', value: item.delay_reason }] : []),
+        ],
+        note: item.delay_reason || 'Active transport corridor between staging hub and station base.',
+        positionIsReal: false,
+        action: (
+          <button type="button" className="btn btn--ghost btn--sm" onClick={() => goTo('cargo')}>
+            <Package size={13} /> Open Cargo Tracking
+          </button>
+        ),
+      }
+    }
+
     const incident = emergencies.find((e) => e.id === selected.id)
     if (!incident) return null
 
@@ -483,7 +550,7 @@ export default function MapView({ goTo }) {
         </button>
       ),
     }
-  }, [selected, locations, personnel, emergencies, getPerson, getLocation, getExpedition, goTo])
+  }, [selected, locations, personnel, emergencies, cargo, getPerson, getLocation, getExpedition, goTo])
 
   /* ---------- NUMBERS FOR THE SUMMARY STRIP ---------- */
   const peopleAtEmergency = people.filter((p) => p.status === 'EMERGENCY').length
@@ -504,10 +571,11 @@ export default function MapView({ goTo }) {
   return (
     <div className="space-y-4">
       {/* ================= SUMMARY STRIP ================= */}
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
         {[
           { label: 'Sites plotted', value: sites.length },
           { label: 'Personnel plotted', value: people.length },
+          { label: 'Cargo in transit', value: inTransitCargo.length, tone: 'ok' },
           { label: 'Open incidents', value: openIncidents.length, tone: openIncidents.length ? 'alert' : undefined },
           { label: 'People in emergency', value: peopleAtEmergency, tone: peopleAtEmergency ? 'alert' : undefined },
         ].map((item) => (
@@ -537,11 +605,6 @@ export default function MapView({ goTo }) {
           title="Live Operations Chart"
           subtitle="OpenStreetMap base layer · click any marker for its record"
         >
-          {/* Theatre buttons sit on their own row rather than up in the
-              panel heading. On a phone the heading is not wide enough for
-              the title and four buttons, and the last one was being cut
-              off the edge of the screen. Down here they get the full
-              width of the panel and wrap onto a second line if needed. */}
           <div className="mb-3 flex flex-wrap gap-1.5">
             {REGIONS.map((r) => (
               <button
@@ -555,7 +618,7 @@ export default function MapView({ goTo }) {
             ))}
           </div>
 
-          {/* Layer switches. Plain checkboxes — nothing clever needed. */}
+          {/* Layer switches */}
           <div className="mb-3 flex flex-wrap items-center gap-x-5 gap-y-2">
             <span className="flex items-center gap-1.5 text-[11px] text-low">
               <Layers size={13} /> Layers
@@ -563,6 +626,7 @@ export default function MapView({ goTo }) {
             {[
               { key: 'sites', label: `Sites (${sites.length})` },
               { key: 'people', label: `Personnel (${people.length})` },
+              { key: 'cargo', label: `Cargo corridors (${inTransitCargo.length})` },
               { key: 'incidents', label: `Open incidents (${openIncidents.length})` },
             ].map((layer) => (
               <label
@@ -580,10 +644,7 @@ export default function MapView({ goTo }) {
             ))}
           </div>
 
-          {/* THE MAP ITSELF.
-              The container needs a real height before Leaflet can draw
-              into it — a height of zero is the usual reason a Leaflet map
-              comes out blank grey. */}
+          {/* THE MAP ITSELF */}
           <div className="map-shell h-[420px] lg:h-[560px]">
             <div ref={containerRef} className="h-full w-full" />
 
@@ -608,8 +669,7 @@ export default function MapView({ goTo }) {
                 <Crosshair size={20} strokeWidth={1.75} className="mx-auto mb-2 text-[var(--ink-low)]" />
                 <strong>No marker selected</strong>
                 <span>
-                  Click a square for a site, a dot for a person, or a red ring for an open
-                  incident.
+                  Click a square for a site, a dot for a person, a diamond for cargo, or a red ring for an incident.
                 </span>
               </div>
             ) : (
@@ -667,6 +727,26 @@ export default function MapView({ goTo }) {
                     {meta.label}
                   </span>
                 ))}
+              </div>
+            </div>
+
+            <div className="mb-3">
+              <div className="mb-1.5 text-[11px] text-low">Cargo in Transit — diamond</div>
+              <div className="flex flex-wrap gap-x-4 gap-y-1.5 text-[11.5px] text-mid">
+                <span className="flex items-center gap-1.5">
+                  <i
+                    className="legend-swatch"
+                    style={{ background: 'var(--amber)', transform: 'rotate(45deg)', width: 8, height: 8 }}
+                  />
+                  In Transit / Dispatched
+                </span>
+                <span className="flex items-center gap-1.5">
+                  <i
+                    className="legend-swatch"
+                    style={{ background: 'var(--orange)', transform: 'rotate(45deg)', width: 8, height: 8 }}
+                  />
+                  Delayed
+                </span>
               </div>
             </div>
 

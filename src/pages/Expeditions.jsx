@@ -20,11 +20,12 @@
  */
 
 import { useState } from 'react'
-import { ChevronRight, Package, Plus, Users, X } from 'lucide-react'
+import { ChevronRight, Package, Plus, ShieldCheck, Users, X } from 'lucide-react'
 
 import Badge from '../components/Badge'
 import DataTable from '../components/DataTable'
 import Panel from '../components/Panel'
+import ReadinessBreakdown from '../components/ReadinessBreakdown'
 import StateBlock from '../components/StateBlock'
 import { useData } from '../store/DataContext'
 import { useAuth } from '../store/AuthContext'
@@ -59,6 +60,7 @@ export default function Expeditions({ goTo }) {
     personnelForExpedition,
     cargoForExpedition,
     locations,
+    readinessByExpedition,
   } = useData()
 
   /* WHAT THIS ROLE MAY CHANGE. A read-only session still sees every record
@@ -356,6 +358,35 @@ export default function Expeditions({ goTo }) {
                 ),
               },
               {
+                header: 'Readiness',
+                width: '120px',
+                cell: (r) => {
+                  const evalResult = readinessByExpedition[r.id]
+                  if (!evalResult) return '—'
+                  return (
+                    <div className="flex items-center gap-1.5">
+                      <span
+                        className="mono font-bold"
+                        style={{
+                          color:
+                            evalResult.overallScore >= 90
+                              ? 'var(--green)'
+                              : evalResult.overallScore >= 75
+                              ? 'var(--amber)'
+                              : 'var(--red)',
+                        }}
+                      >
+                        {evalResult.overallScore}%
+                      </span>
+                      <Badge
+                        label={evalResult.classification.label}
+                        tone={evalResult.classification.tone}
+                      />
+                    </div>
+                  )
+                },
+              },
+              {
                 header: 'Progress',
                 width: '110px',
                 cell: (r) => (
@@ -415,6 +446,15 @@ export default function Expeditions({ goTo }) {
             </Panel>
           ) : (
             <>
+              {/* Live Multi-Factor Readiness Breakdown */}
+              {readinessByExpedition[selected.id] && (
+                <ReadinessBreakdown
+                  readiness={readinessByExpedition[selected.id]}
+                  expeditionName={selected.name}
+                  showActions={true}
+                />
+              )}
+
               <Panel
                 eyebrow={selected.id}
                 title={selected.name}

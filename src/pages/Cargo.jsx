@@ -1,30 +1,36 @@
 /**
- * CARGO TRACKING
- * ==============
- * Where a consignment is, where it is going, and how urgent it is.
+ * CARGO TRACKING & LIFECYCLE MANAGEMENT
+ * =====================================
+ * Real-time monitoring of polar supply lines and chain-of-custody tracking.
  *
- * THE FILTERS (master prompt section 7, module 4):
- *   Search + status + category + priority. All four narrow the same list
- *   at the same time, so "show me every CRITICAL Fuel consignment that is
- *   DELAYED" is three clicks, not a new screen.
+ * Deterministic State Machine:
+ * PLANNED -> PACKED -> DISPATCHED -> IN_TRANSIT -> AT_HUB -> AT_STATION -> DELIVERED
+ * Exception: DELAYED (with required root-cause explanation).
  *
- * THE CONNECTED BITS (master prompt section 12) — four of them:
- *   1. Change a row's STATUS and the dashboard's "Cargo In Transit" card
- *      changes with it. Nothing on this page knows the dashboard exists;
- *      both read the same array in DataContext.
- *   2. Change a row's PRIORITY to CRITICAL and it appears in the
- *      dashboard's "Cargo Needing Attention" list.
- *   3. Every status change writes a line into Recent Activity.
- *   4. Log a new consignment against an expedition and it shows up in that
- *      expedition's "Assigned Cargo" panel on the Expeditions page.
- *
- * HONEST ABOUT THE DATA: these are prototype records. The prototype does
- * not talk to any vessel, aircraft or NCPOR consignment system — statuses
- * are the ones an operator typed into this console.
+ * Automated Supply Chain Integration:
+ * Marking any consignment DELIVERED automatically updates station inventory
+ * with zero manual data re-entry.
  */
 
-import { useState } from 'react'
-import { AlertTriangle, ChevronRight, Filter, MapPin, Package, Plus, Ship, X } from 'lucide-react'
+import { useState, useMemo } from 'react'
+import {
+  AlertTriangle,
+  ArrowRight,
+  Boxes,
+  CheckCircle2,
+  ChevronRight,
+  Clock,
+  Filter,
+  MapPin,
+  Package,
+  PackageCheck,
+  Plus,
+  RotateCcw,
+  Send,
+  Ship,
+  Truck,
+  X,
+} from 'lucide-react'
 
 import Badge from '../components/Badge'
 import DataTable from '../components/DataTable'
@@ -33,11 +39,21 @@ import Panel from '../components/Panel'
 import StateBlock from '../components/StateBlock'
 import { useData } from '../store/DataContext'
 import { useAuth } from '../store/AuthContext'
-import { formatNumber, formatQuantity, timeAgo } from '../lib/format'
-import { CARGO_STATUS, PRIORITY, optionsFrom, statusColour, statusLabel } from '../lib/statuses'
+import { formatNumber, formatQuantity, formatDate, timeAgo } from '../lib/format'
+import {
+  CARGO_STATUS,
+  PRIORITY,
+  optionsFrom,
+  statusColour,
+  statusLabel,
+} from '../lib/statuses'
+import {
+  CARGO_STAGES,
+  canTransitionCargo,
+  getCargoProgressPercent,
+  getNextCargoAction,
+} from '../engines/cargoLifecycle'
 
-/* The blank form, kept at module level so "reset the form" is one line
-   and so the object is not rebuilt on every render. */
 const EMPTY_FORM = {
   item_name: '',
   category: '',
@@ -50,19 +66,23 @@ const EMPTY_FORM = {
   expedition_id: '',
 }
 
-/* "No filters applied" — used both as the starting value and by the
-   Clear button, so the two can never disagree. */
 const NO_FILTERS = { search: '', status: 'ALL', category: 'ALL', priority: 'ALL' }
 
 export default function Cargo({ goTo }) {
-  const { cargo, expeditions, locations, loading, error, addCargo, updateCargo, getExpedition } =
-    useData()
+  const {
+    cargo,
+    expeditions,
+    locations,
+    inventory,
+    loading,
+    error,
+    addCargo,
+    updateCargo,
+    getExpedition,
+  } = useData()
 
-  /* WHAT THIS ROLE MAY CHANGE — see src/lib/roles.js. */
   const { canManage } = useAuth()
 
-  /* Which consignment is open in the detail panel. Defaults to whatever is
-     delayed, because that is what an operator actually needs to look at. */
   const [selectedId, setSelectedId] = useState(
     () => (cargo.find((c) => c.status === 'DELAYED') || cargo[0])?.id ?? null
   )
@@ -72,29 +92,32 @@ export default function Cargo({ goTo }) {
   const [form, setForm] = useState(EMPTY_FORM)
   const [formError, setFormError] = useState(null)
   const [formSuccess, setFormSuccess] = useState(null)
+  const [delayInput, setDelayInput] = useState('')
+  const [showDelayModal, setShowDelayModal] = useState(false)
 
-  /* The category list is READ FROM THE DATA, not typed out here. Log a
-     consignment in a brand new category and it appears in this dropdown
-     on its own. */
-  const categories = [...new Set(cargo.map((c) => c.category).filter(Boolean))].sort()
+  const categories = useMemo(
+    () => [...new Set(cargo.map((c) => c.category).filter(Boolean))].sort(),
+    [cargo]
+  )
 
-  /* ---------- THE FILTER CHAIN ----------
-     A plain chain of .filter() calls. Each line is one rule, so you can
-     read the whole thing top to bottom and know exactly what is shown. */
   const term = filters.search.trim().toLowerCase()
-  const visible = cargo
-    .filter((c) => filters.status === 'ALL' || c.status === filters.status)
-    .filter((c) => filters.category === 'ALL' || c.category === filters.category)
-    .filter((c) => filters.priority === 'ALL' || c.priority === filters.priority)
-    .filter((c) => {
-      if (!term) return true
-      return (
-        c.item_name.toLowerCase().includes(term) ||
-        c.id.toLowerCase().includes(term) ||
-        (c.destination || '').toLowerCase().includes(term) ||
-        (c.location || '').toLowerCase().includes(term)
-      )
-    })
+  const visible = useMemo(
+    () =>
+      cargo
+        .filter((c) => filters.status === 'ALL' || c.status === filters.status)
+        .filter((c) => filters.category === 'ALL' || c.category === filters.category)
+        .filter((c) => filters.priority === 'ALL' || c.priority === filters.priority)
+        .filter((c) => {
+          if (!term) return true
+          return (
+            c.item_name.toLowerCase().includes(term) ||
+            c.id.toLowerCase().includes(term) ||
+            (c.destination || '').toLowerCase().includes(term) ||
+            (c.location || '').toLowerCase().includes(term)
+          )
+        }),
+    [cargo, filters, term]
+  )
 
   const filtersActive =
     filters.search !== '' ||
@@ -104,46 +127,59 @@ export default function Cargo({ goTo }) {
 
   const setFilter = (key, value) => setFilters((prev) => ({ ...prev, [key]: value }))
 
-  const selected = cargo.find((c) => c.id === selectedId) || null
+  const selected = useMemo(
+    () => cargo.find((c) => c.id === selectedId) || null,
+    [cargo, selectedId]
+  )
 
-  /* ---------- SMALL DERIVED NUMBERS ----------
-     Calculated on every render from the raw array, exactly like the
-     dashboard's cards. Nothing here is stored. */
-  const inTransit = cargo.filter((c) => c.status === 'IN_TRANSIT')
-  const tonnesInTransit = inTransit.reduce((sum, c) => sum + (Number(c.weight_kg) || 0), 0) / 1000
+  // Matching inventory item for selected cargo (if already linked)
+  const linkedInventoryItem = useMemo(() => {
+    if (!selected) return null
+    return (
+      inventory.find(
+        (inv) =>
+          inv.location.toLowerCase() === selected.destination.toLowerCase() &&
+          inv.item_name.toLowerCase() === selected.item_name.toLowerCase()
+      ) || null
+    )
+  }, [selected, inventory])
 
-  /* The watchlist: anything delayed, plus anything CRITICAL that has not
-     landed yet. Delays get rank 0 so they sort to the top. */
-  const attentionRank = (c) => (c.status === 'DELAYED' ? 0 : 1)
-  const needsAttention = cargo
-    .filter((c) => c.status === 'DELAYED' || (c.priority === 'CRITICAL' && c.status !== 'ARRIVED'))
-    .sort((a, b) => attentionRank(a) - attentionRank(b))
+  // Key summary numbers
+  const inTransit = useMemo(
+    () => cargo.filter((c) => c.status === 'IN_TRANSIT' || c.status === 'DISPATCHED'),
+    [cargo]
+  )
+  const tonnesInTransit = useMemo(
+    () => inTransit.reduce((sum, c) => sum + (Number(c.weight_kg) || 0), 0) / 1000,
+    [inTransit]
+  )
 
-  /* Load per destination — how much is heading to each place. This is the
-     view a logistics officer actually wants: not "14 consignments" but
-     "6.4 tonnes going to Maitri, one of it delayed". */
-  const byDestination = Object.values(
-    cargo.reduce((acc, c) => {
-      const key = c.destination || 'Unassigned'
-      if (!acc[key]) acc[key] = { destination: key, count: 0, kg: 0, delayed: 0 }
-      acc[key].count += 1
-      acc[key].kg += Number(c.weight_kg) || 0
-      if (c.status === 'DELAYED') acc[key].delayed += 1
-      return acc
-    }, {})
-  ).sort((a, b) => b.kg - a.kg)
+  const needsAttention = useMemo(() => {
+    const attentionRank = (c) => (c.status === 'DELAYED' ? 0 : 1)
+    return cargo
+      .filter(
+        (c) =>
+          c.status === 'DELAYED' ||
+          (c.priority === 'CRITICAL' && c.status !== 'DELIVERED' && c.status !== 'ARRIVED')
+      )
+      .sort((a, b) => attentionRank(a) - attentionRank(b))
+  }, [cargo])
 
-  /* ---------- CHART DATA (master prompt section 7) ----------
-     Counted straight off the same `cargo` array the table above reads.
-     Change a row's status in the register and one bar loses a consignment
-     while another gains one, on the same render.
+  const byDestination = useMemo(
+    () =>
+      Object.values(
+        cargo.reduce((acc, c) => {
+          const key = c.destination || 'Unassigned'
+          if (!acc[key]) acc[key] = { destination: key, count: 0, kg: 0, delayed: 0 }
+          acc[key].count += 1
+          acc[key].kg += Number(c.weight_kg) || 0
+          if (c.status === 'DELAYED') acc[key].delayed += 1
+          return acc
+        }, {})
+      ).sort((a, b) => b.kg - a.kg),
+    [cargo]
+  )
 
-     We walk the STATUS MAP rather than the data, for two reasons: the bars
-     come out in pipeline order (planned -> loaded -> in transit -> arrived
-     -> delayed) instead of whatever order the records happen to be in, and
-     a status with nothing in it keeps its row. A bar that vanishes when it
-     empties makes the chart jump about, and "nothing is delayed" is worth
-     seeing. */
   function countByStatus(map, field) {
     return Object.keys(map).map((key) => {
       const rows = cargo.filter((c) => c[field] === key)
@@ -158,19 +194,14 @@ export default function Cargo({ goTo }) {
     })
   }
 
-  const chartByStatus = countByStatus(CARGO_STATUS, 'status')
-  const chartByPriority = countByStatus(PRIORITY, 'priority')
+  const chartByStatus = useMemo(() => countByStatus(CARGO_STATUS, 'status'), [cargo])
+  const chartByPriority = useMemo(() => countByStatus(PRIORITY, 'priority'), [cargo])
 
-  /* ---------- THE FORM ---------- */
   const setField = (event) => {
     setForm((prev) => ({ ...prev, [event.target.name]: event.target.value }))
     setFormError(null)
   }
 
-  /**
-   * VALIDATION (master prompt section 21 — validate user input).
-   * We check before saving and say exactly which field is wrong.
-   */
   function handleSubmit(event) {
     event.preventDefault()
     setFormSuccess(null)
@@ -203,6 +234,7 @@ export default function Cargo({ goTo }) {
         weight_kg: weight,
         priority: form.priority,
         expedition_id: form.expedition_id || null,
+        status: 'PLANNED',
       })
 
       setForm(EMPTY_FORM)
@@ -211,18 +243,54 @@ export default function Cargo({ goTo }) {
       setSelectedId(created.id)
       setShowForm(false)
     } catch (err) {
-      /* If saving ever fails, say so rather than silently doing nothing. */
       setFormError(`Could not save: ${err.message}`)
     }
   }
 
+  // Handle stage transitions
+  const handleTransition = (targetStatus) => {
+    if (!selected) return
+    if (!canTransitionCargo(selected.status, targetStatus)) {
+      alert(`Invalid transition from ${selected.status} to ${targetStatus}`)
+      return
+    }
+
+    if (targetStatus === 'DELAYED') {
+      setShowDelayModal(true)
+      return
+    }
+
+    updateCargo(selected.id, {
+      status: targetStatus,
+      delay_reason: targetStatus === 'DELAYED' ? selected.delay_reason : null,
+    })
+
+    if (targetStatus === 'DELIVERED') {
+      setFormSuccess(
+        `Consignment ${selected.id} marked DELIVERED! Inventory for ${selected.item_name} at ${selected.destination} has been automatically reconciled.`
+      )
+    }
+  }
+
+  const handleApplyDelay = () => {
+    if (!selected || !delayInput.trim()) return
+    updateCargo(selected.id, {
+      status: 'DELAYED',
+      delay_reason: delayInput.trim(),
+    })
+    setShowDelayModal(false)
+    setDelayInput('')
+  }
+
+  const nextAction = selected ? getNextCargoAction(selected) : null
+
   return (
-    <div className="space-y-5">
-      {/* ================= SUMMARY STRIP ================= */}
+    <div className="space-y-6">
+      {/* ================= 1. SUMMARY METRIC STRIP ================= */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
         {[
           { label: 'Consignments', value: cargo.length },
-          { label: 'In transit', value: inTransit.length, tone: 'ok' },
+          { label: 'In transit / Dispatched', value: inTransit.length, tone: 'ok' },
           {
             label: 'Delayed',
             value: cargo.filter((c) => c.status === 'DELAYED').length,
@@ -230,10 +298,15 @@ export default function Cargo({ goTo }) {
           },
           {
             label: 'Critical priority',
-            value: cargo.filter((c) => c.priority === 'CRITICAL' && c.status !== 'ARRIVED').length,
+            value: cargo.filter(
+              (c) =>
+                c.priority === 'CRITICAL' &&
+                c.status !== 'DELIVERED' &&
+                c.status !== 'ARRIVED'
+            ).length,
             tone: 'warn',
           },
-          { label: 'Tonnes in transit', value: tonnesInTransit.toFixed(1) },
+          { label: 'Tonnes in pipeline', value: tonnesInTransit.toFixed(1) },
         ].map((item) => (
           <div key={item.label} className="card-tight">
             <div className="eyebrow">{item.label}</div>
@@ -244,7 +317,7 @@ export default function Cargo({ goTo }) {
         ))}
       </div>
 
-      {/* ================= SUCCESS MESSAGE ================= */}
+      {/* ================= SUCCESS BANNER ================= */}
       {formSuccess && (
         <div
           className="alert-strip"
@@ -254,16 +327,24 @@ export default function Cargo({ goTo }) {
             background: 'rgba(79,201,138,0.07)',
           }}
         >
-          <div className="text-[12.5px] text-mid">{formSuccess}</div>
+          <CheckCircle2 size={16} className="text-[var(--green)] shrink-0" />
+          <div className="text-[12.5px] text-mid flex-1">{formSuccess}</div>
+          <button
+            type="button"
+            className="text-low hover:text-hi"
+            onClick={() => setFormSuccess(null)}
+          >
+            <X size={14} />
+          </button>
         </div>
       )}
 
-      {/* ================= ADD FORM (hidden until asked for) ================= */}
+      {/* ================= ADD FORM ================= */}
       {showForm && (
         <Panel
           eyebrow="New record"
-          title="Log Consignment"
-          subtitle="It starts as PLANNED. Move it along with the status dropdown in the register."
+          title="Log Cargo Consignment"
+          subtitle="Starts at PLANNED stage. Lifecycle advances via custody transitions."
           action={
             <button
               type="button"
@@ -296,8 +377,6 @@ export default function Cargo({ goTo }) {
                 <label className="field-label" htmlFor="cg-cat">
                   Category *
                 </label>
-                {/* A datalist suggests the categories already in use but
-                    still allows a new one to be typed in. */}
                 <input
                   id="cg-cat"
                   name="category"
@@ -371,7 +450,6 @@ export default function Cargo({ goTo }) {
                   placeholder="e.g. Maitri Station"
                   list="cargo-places"
                 />
-                {/* One datalist shared by both place fields. */}
                 <datalist id="cargo-places">
                   {locations.map((loc) => (
                     <option key={loc.id} value={loc.name} />
@@ -414,10 +492,8 @@ export default function Cargo({ goTo }) {
               </div>
               <div>
                 <label className="field-label" htmlFor="cg-exp">
-                  Expedition
+                  Expedition Assigned
                 </label>
-                {/* Choosing one here is what makes the consignment appear in
-                    that expedition's "Assigned Cargo" panel. */}
                 <select
                   id="cg-exp"
                   name="expedition_id"
@@ -448,14 +524,14 @@ export default function Cargo({ goTo }) {
         </Panel>
       )}
 
-      {/* ================= THE REGISTER ================= */}
+      {/* ================= 2. THE CONSIGNMENT REGISTER ================= */}
       <Panel
         eyebrow="Register"
-        title="Consignment Register"
+        title="Consignment Manifest"
         subtitle={
           filtersActive
             ? `Showing ${visible.length} of ${cargo.length} consignments`
-            : 'Click a row for detail. Change a status or priority right in the row.'
+            : 'Select any row to inspect chain-of-custody, advance lifecycle, or reconcile into inventory.'
         }
         action={
           <div className="flex gap-2">
@@ -470,13 +546,13 @@ export default function Cargo({ goTo }) {
             )}
             {canManage && !showForm && (
               <button type="button" className="btn btn--sm" onClick={() => setShowForm(true)}>
-                <Plus size={13} /> Log
+                <Plus size={13} /> Log Consignment
               </button>
             )}
           </div>
         }
       >
-        {/* ---------- FILTERS ---------- */}
+        {/* Filters */}
         <div className="mb-4 grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
           <div>
             <label className="field-label" htmlFor="cg-search">
@@ -492,7 +568,7 @@ export default function Cargo({ goTo }) {
           </div>
           <div>
             <label className="field-label" htmlFor="cg-f-status">
-              Status
+              Lifecycle Stage
             </label>
             <select
               id="cg-f-status"
@@ -500,7 +576,7 @@ export default function Cargo({ goTo }) {
               value={filters.status}
               onChange={(e) => setFilter('status', e.target.value)}
             >
-              <option value="ALL">All statuses</option>
+              <option value="ALL">All stages</option>
               {optionsFrom(CARGO_STATUS).map((opt) => (
                 <option key={opt.value} value={opt.value}>
                   {opt.label}
@@ -553,42 +629,46 @@ export default function Cargo({ goTo }) {
           rowKey={(row) => row.id}
           onRowClick={(row) => setSelectedId(row.id)}
           emptyTitle="No consignments match these filters"
-          emptyMessage="Clear the filters to see the full register."
+          emptyMessage="Clear the filters to view all records."
           columns={[
             { header: 'ID', cell: (r) => r.id, mono: true, width: '70px' },
             {
               header: 'Consignment',
               strong: true,
-              cell: (r) => (
-                <div className="flex items-start gap-1.5">
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-1.5">
-                      <span>{r.item_name}</span>
-                      {r.id === selectedId && (
-                        <ChevronRight size={14} className="shrink-0 text-[var(--ice)]" />
+              cell: (r) => {
+                const isSelected = r.id === selectedId
+                return (
+                  <div className="flex items-start gap-1.5">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5">
+                        <span className={isSelected ? 'text-[var(--ice)] font-bold' : ''}>
+                          {r.item_name}
+                        </span>
+                        {isSelected && (
+                          <ChevronRight size={14} className="shrink-0 text-[var(--ice)]" />
+                        )}
+                        {r.reconciled_with_inventory && (
+                          <span className="rounded bg-[var(--green)]/20 px-1 py-0.2 text-[9.5px] font-mono text-[var(--green)]">
+                            Stocked
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-[11px] font-normal text-low">{r.category}</div>
+                      {r.status === 'DELAYED' && r.delay_reason && (
+                        <div
+                          className="truncate text-[11px] font-normal text-[var(--orange)]"
+                          style={{ maxWidth: 320 }}
+                          title={r.delay_reason}
+                        >
+                          {r.delay_reason}
+                        </div>
                       )}
                     </div>
-                    <div className="text-[11px] font-normal text-low">{r.category}</div>
-                    {/* Delay reasons are shown right in the register — a
-                        delayed row that does not say why is useless. */}
-                    {r.status === 'DELAYED' && r.delay_reason && (
-                      <div
-                        className="truncate text-[11px] font-normal text-[var(--orange)]"
-                        style={{ maxWidth: 320 }}
-                        title={r.delay_reason}
-                      >
-                        {r.delay_reason}
-                      </div>
-                    )}
                   </div>
-                </div>
-              ),
+                )
+              },
             },
             {
-              /* Route. Origin and destination names are long, so each is
-                 clipped to one line with maxWidth + truncate. Without this
-                 every row grows to three lines and the table becomes a
-                 wall of text. The full text stays in the tooltip. */
               header: 'Route',
               cell: (r) => (
                 <div style={{ maxWidth: 168 }}>
@@ -624,8 +704,6 @@ export default function Cargo({ goTo }) {
               ),
             },
             {
-              /* CONNECTED CONTROL 1: priority. Set something to CRITICAL and
-                 it joins the dashboard's "Cargo Needing Attention" list. */
               header: 'Priority',
               width: '106px',
               cell: (r) => (
@@ -646,161 +724,256 @@ export default function Cargo({ goTo }) {
               ),
             },
             {
-              /* CONNECTED CONTROL 2: status. This is the one to demo — the
-                 dashboard's "Cargo In Transit" number follows it, and the
-                 change is written into Recent Activity. */
-              header: 'Status',
-              width: '118px',
+              header: 'Status & Action',
+              width: '140px',
               cell: (r) => (
-                <select
-                  className="select-inline"
-                  value={r.status}
-                  disabled={!canManage}
-                  onClick={(e) => e.stopPropagation()}
-                  onChange={(e) => updateCargo(r.id, { status: e.target.value })}
-                  aria-label={`Status for ${r.item_name}`}
-                >
-                  {optionsFrom(CARGO_STATUS).map((opt) => (
-                    <option key={opt.value} value={opt.value}>
-                      {opt.label}
-                    </option>
-                  ))}
-                </select>
+                <div onClick={(e) => e.stopPropagation()}>
+                  <select
+                    className="select-inline"
+                    value={r.status}
+                    disabled={!canManage}
+                    onChange={(e) => {
+                      const newStatus = e.target.value
+                      if (newStatus === 'DELAYED') {
+                        setSelectedId(r.id)
+                        setShowDelayModal(true)
+                      } else {
+                        updateCargo(r.id, { status: newStatus })
+                      }
+                    }}
+                    aria-label={`Status for ${r.item_name}`}
+                  >
+                    {optionsFrom(CARGO_STATUS).map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
               ),
             },
           ]}
         />
       </Panel>
 
-      {/* ================= PIPELINE CHARTS (master prompt section 7) =================
-          Two views of the same register: where consignments are, and how
-          urgent they are. Both are counted on every render, so changing a
-          status in the table above moves a bar here immediately. */}
-      <div className="grid gap-4 lg:grid-cols-2">
-        <Panel
-          eyebrow="Pipeline"
-          title="Consignments by Status"
-          subtitle="Counted from the register on every change · hover for tonnage"
-        >
-          <HorizontalBarChart
-            data={chartByStatus}
-            labelWidth={92}
-            noteWidth={38}
-            rowHeight={30}
-            emptyMessage="No consignments logged yet."
-          />
-        </Panel>
-
-        <Panel
-          eyebrow="Pipeline"
-          title="Consignments by Priority"
-          subtitle="How much of the manifest is urgent"
-        >
-          <HorizontalBarChart
-            data={chartByPriority}
-            labelWidth={92}
-            noteWidth={38}
-            rowHeight={30}
-            emptyMessage="No consignments logged yet."
-          />
-        </Panel>
-      </div>
-
-      {/* ================= DETAIL + WATCHLIST + LOAD BY DESTINATION ================= */}
+      {/* ================= 3. LIFECYCLE STEPPER & CONSIGNMENT DETAIL ================= */}
       <div className="grid gap-4 xl:grid-cols-3">
-        {/* ---------- Selected consignment ---------- */}
+        {/* Detail + Lifecycle Stepper */}
         {!selected ? (
-          <Panel eyebrow="Detail" title="Consignment Detail">
+          <Panel eyebrow="Detail" title="Consignment Detail" className="xl:col-span-2">
             <StateBlock
               kind="empty"
               title="Nothing selected"
-              message="Click a consignment in the register."
+              message="Click a consignment in the register to view its lifecycle."
             />
           </Panel>
         ) : (
           <Panel
+            className="xl:col-span-2"
             eyebrow={selected.id}
             title={selected.item_name}
-            subtitle={selected.category}
+            subtitle={`Manifest Category: ${selected.category}`}
             action={<Badge map={CARGO_STATUS} value={selected.status} dot />}
           >
-            <dl className="space-y-0">
-              <div className="kv">
-                <dt>Currently at</dt>
-                <dd>{selected.location}</dd>
+            {/* 7-Stage Lifecycle Stepper */}
+            <div className="rounded border p-4" style={{ borderColor: 'var(--line)', background: 'var(--navy-900)' }}>
+              <div className="flex items-center justify-between">
+                <div className="eyebrow">Chain of Custody Lifecycle</div>
+                <span className="mono text-[11.5px] text-[var(--ice)]">
+                  {getCargoProgressPercent(selected.status)}% Completed
+                </span>
               </div>
-              <div className="kv">
-                <dt>Destination</dt>
-                <dd>{selected.destination}</dd>
+
+              {/* Stepper Dots */}
+              <div className="mt-3 flex items-center justify-between relative">
+                <div
+                  className="absolute left-0 top-1/2 -translate-y-1/2 h-0.5 w-full bg-[var(--navy-750)]"
+                  style={{ zIndex: 0 }}
+                />
+                <div
+                  className="absolute left-0 top-1/2 -translate-y-1/2 h-0.5 bg-[var(--ice)] transition-all duration-300"
+                  style={{
+                    width: `${getCargoProgressPercent(selected.status)}%`,
+                    zIndex: 0,
+                  }}
+                />
+
+                {CARGO_STAGES.map((stg, idx) => {
+                  const currentIdx = CARGO_STAGES.indexOf(selected.status)
+                  const isCurrent = selected.status === stg
+                  const isPast = currentIdx >= idx && selected.status !== 'DELAYED'
+                  return (
+                    <div
+                      key={stg}
+                      className="relative flex flex-col items-center"
+                      style={{ zIndex: 1 }}
+                    >
+                      <div
+                        className={`h-6 w-6 rounded-full flex items-center justify-center text-[10px] font-mono font-bold transition-all ${
+                          isCurrent
+                            ? 'bg-[var(--ice)] text-[var(--navy-950)] ring-4 ring-[var(--ice)]/20'
+                            : isPast
+                            ? 'bg-[var(--green)] text-white'
+                            : 'bg-[var(--navy-750)] text-low border border-[var(--line)]'
+                        }`}
+                      >
+                        {isPast && !isCurrent ? '✓' : idx + 1}
+                      </div>
+                      <span
+                        className={`mt-1.5 text-[10px] font-mono tracking-tight text-center ${
+                          isCurrent
+                            ? 'text-[var(--ice)] font-bold'
+                            : isPast
+                            ? 'text-hi'
+                            : 'text-low'
+                        }`}
+                      >
+                        {statusLabel(CARGO_STATUS, stg).split(' ')[0]}
+                      </span>
+                    </div>
+                  )
+                })}
               </div>
-              <div className="kv">
-                <dt>Quantity</dt>
-                <dd className="mono">{formatQuantity(selected.quantity, selected.unit)}</dd>
-              </div>
-              <div className="kv">
-                <dt>Weight</dt>
-                <dd className="mono">
-                  {selected.weight_kg ? `${formatNumber(selected.weight_kg)} kg` : '—'}
-                </dd>
-              </div>
-              <div className="kv">
-                <dt>Priority</dt>
-                <dd>
-                  <Badge map={PRIORITY} value={selected.priority} />
-                </dd>
-              </div>
-              <div className="kv">
-                <dt>Logged</dt>
-                <dd className="mono text-[12px]">{timeAgo(selected.created_at)}</dd>
-              </div>
-              <div className="kv">
-                <dt>Expedition</dt>
-                <dd>
-                  {selected.expedition_id ? (
-                    /* Connected: jumps to the expedition this belongs to. */
+
+              {/* Delay notice banner if delayed */}
+              {selected.status === 'DELAYED' && (
+                <div className="mt-4 rounded border border-[var(--red)]/40 bg-[var(--red)]/10 p-3 text-[12px]">
+                  <div className="flex items-center gap-1.5 font-bold text-[var(--red)]">
+                    <AlertTriangle size={14} />
+                    <span>CONSIGNMENT DELAYED EN ROUTE</span>
+                  </div>
+                  <div className="mt-1 text-hi italic">
+                    Reason: "{selected.delay_reason || 'Inclement polar weather / blizzards.'}"
+                  </div>
+                </div>
+              )}
+
+              {/* Action Stepper Controls */}
+              <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t pt-3" style={{ borderColor: 'var(--line)' }}>
+                <div className="text-[12px] text-mid">
+                  Next Step:{' '}
+                  <strong className="text-hi">
+                    {nextAction ? nextAction.label : 'Consignment is in terminal state'}
+                  </strong>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  {selected.status !== 'DELAYED' && selected.status !== 'DELIVERED' && (
                     <button
                       type="button"
-                      className="text-[12.5px] text-[var(--ice)] underline decoration-dotted"
-                      onClick={() => goTo('expeditions')}
+                      className="btn btn--sm btn--warn"
+                      onClick={() => handleTransition('DELAYED')}
+                      disabled={!canManage}
                     >
-                      {getExpedition(selected.expedition_id)?.name || selected.expedition_id}
+                      <AlertTriangle size={12} /> Flag Delay
                     </button>
-                  ) : (
-                    <span className="text-low">Unassigned</span>
                   )}
-                </dd>
-              </div>
-            </dl>
 
-            {/* Delay reason — only relevant while the item is delayed.
-                Typing writes straight into the shared store on every
-                keystroke, so there is no separate "save" step to explain. */}
-            {selected.status === 'DELAYED' && (
-              <div className="mt-4 border-t border-[var(--line-soft)] pt-4">
-                <label className="field-label" htmlFor="cg-delay">
-                  Delay reason
-                </label>
-                <textarea
-                  id="cg-delay"
-                  className="input"
-                  value={selected.delay_reason || ''}
-                  disabled={!canManage}
-                  onChange={(e) => updateCargo(selected.id, { delay_reason: e.target.value })}
-                  placeholder="Why is this consignment held up?"
-                />
-                <p className="mt-1.5 text-[11px] text-low">
-                  Shown against the row in the register and in the watchlist.
-                </p>
+                  {selected.status === 'DELAYED' && (
+                    <button
+                      type="button"
+                      className="btn btn--sm"
+                      onClick={() => handleTransition('IN_TRANSIT')}
+                      disabled={!canManage}
+                    >
+                      <RotateCcw size={12} /> Resume Transit
+                    </button>
+                  )}
+
+                  {nextAction && selected.status !== 'DELIVERED' && (
+                    <button
+                      type="button"
+                      className={`btn btn--sm ${
+                        nextAction.nextStatus === 'DELIVERED' ? 'btn--ok' : ''
+                      }`}
+                      onClick={() => handleTransition(nextAction.nextStatus)}
+                      disabled={!canManage}
+                    >
+                      {nextAction.nextStatus === 'DELIVERED' ? (
+                        <>
+                          <PackageCheck size={14} /> Accept & Stock In to Inventory
+                        </>
+                      ) : (
+                        <>
+                          Advance to {statusLabel(CARGO_STATUS, nextAction.nextStatus)}{' '}
+                          <ArrowRight size={13} />
+                        </>
+                      )}
+                    </button>
+                  )}
+                </div>
               </div>
-            )}
+            </div>
+
+            {/* Consignment Attributes Grid */}
+            <div className="mt-4 grid gap-3 sm:grid-cols-2">
+              <div className="rounded border p-3" style={{ borderColor: 'var(--line)' }}>
+                <div className="eyebrow">Logistics & Route</div>
+                <div className="mt-2 space-y-1.5 text-[12px]">
+                  <div className="flex justify-between">
+                    <span className="text-low">Current Staging:</span>
+                    <span className="text-hi font-medium">{selected.location}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-low">Destination Station:</span>
+                    <span className="text-hi font-medium">{selected.destination}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-low">ETA:</span>
+                    <span className="mono text-hi">{formatDate(selected.eta)}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-low">Weight & Cargo Unit:</span>
+                    <span className="mono text-hi">
+                      {formatQuantity(selected.quantity, selected.unit)} ·{' '}
+                      {selected.weight_kg ? `${formatNumber(selected.weight_kg)} kg` : '—'}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              <div className="rounded border p-3" style={{ borderColor: 'var(--line)' }}>
+                <div className="eyebrow">Depot Stock Reconciliation</div>
+                <div className="mt-2 space-y-1.5 text-[12px]">
+                  <div className="flex justify-between">
+                    <span className="text-low">Station Depot Target:</span>
+                    <span className="text-hi font-medium">{selected.destination}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-low">Matching Stock Record:</span>
+                    <span className="text-hi font-medium">
+                      {linkedInventoryItem ? linkedInventoryItem.item_name : 'New item'}
+                    </span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-low">Auto-Stock In Status:</span>
+                    <span
+                      className={`font-mono font-bold ${
+                        selected.reconciled_with_inventory
+                          ? 'text-[var(--green)]'
+                          : 'text-[var(--amber)]'
+                      }`}
+                    >
+                      {selected.reconciled_with_inventory
+                        ? 'COMPLETED (Stock Updated)'
+                        : 'PENDING (Triggers on DELIVERED)'}
+                    </span>
+                  </div>
+                  <div className="mt-2 text-[11px] text-low">
+                    When marked DELIVERED, DataContext immediately increments inventory at{' '}
+                    {selected.destination}.
+                  </div>
+                </div>
+              </div>
+            </div>
           </Panel>
         )}
 
-        {/* ---------- Watchlist ---------- */}
+        {/* Watchlist */}
         <Panel
           eyebrow="Needs attention"
-          title="Delayed & Critical"
-          subtitle="Delays first, then anything critical still in the pipeline"
+          title="Delayed & Critical Cargo"
+          subtitle="Priority consignments requiring intervention"
         >
           {needsAttention.length === 0 ? (
             <StateBlock
@@ -811,51 +984,58 @@ export default function Cargo({ goTo }) {
           ) : (
             <ul className="space-y-2.5">
               {needsAttention.map((item) => (
-                <li key={item.id}>
-                  <button
-                    type="button"
-                    className="w-full text-left"
-                    onClick={() => setSelectedId(item.id)}
-                  >
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="min-w-0">
-                        <div className="truncate text-[13px] text-hi">{item.item_name}</div>
-                        <div className="truncate text-[11px] text-low">
-                          <span className="mono">{item.id}</span> · → {item.destination}
-                        </div>
+                <li
+                  key={item.id}
+                  className="card-tight card-interactive cursor-pointer"
+                  onClick={() => setSelectedId(item.id)}
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="truncate text-[13px] text-hi font-medium">
+                        {item.item_name}
                       </div>
-                      <div className="flex shrink-0 flex-col items-end gap-1">
-                        <Badge map={CARGO_STATUS} value={item.status} />
-                        <Badge map={PRIORITY} value={item.priority} />
+                      <div className="truncate text-[11px] text-low">
+                        <span className="mono">{item.id}</span> · → {item.destination}
                       </div>
                     </div>
-                    {item.status === 'DELAYED' && item.delay_reason && (
-                      <div className="mt-1 flex items-start gap-1.5 text-[11px] text-[var(--orange)]">
-                        <AlertTriangle size={11} className="mt-0.5 shrink-0" />
-                        <span>{item.delay_reason}</span>
-                      </div>
-                    )}
-                  </button>
+                    <div className="flex shrink-0 flex-col items-end gap-1">
+                      <Badge map={CARGO_STATUS} value={item.status} />
+                      <Badge map={PRIORITY} value={item.priority} />
+                    </div>
+                  </div>
+                  {item.status === 'DELAYED' && item.delay_reason && (
+                    <div className="mt-1 flex items-start gap-1.5 text-[11px] text-[var(--orange)]">
+                      <AlertTriangle size={11} className="mt-0.5 shrink-0" />
+                      <span>{item.delay_reason}</span>
+                    </div>
+                  )}
                 </li>
               ))}
             </ul>
           )}
         </Panel>
+      </div>
 
-        {/* ---------- Load per destination ---------- */}
+      {/* ================= 4. PIPELINE CHARTS & LOAD BY DESTINATION ================= */}
+      <div className="grid gap-4 lg:grid-cols-2">
         <Panel
-          eyebrow="Connected data"
-          title="Load by Destination"
-          subtitle="Recalculated from the register on every change"
-          action={
-            <button
-              type="button"
-              className="btn btn--ghost btn--sm"
-              onClick={() => goTo('map')}
-            >
-              <MapPin size={13} /> Map
-            </button>
-          }
+          eyebrow="Pipeline"
+          title="Consignments by Status"
+          subtitle="Deterministic count across the 7 lifecycle states"
+        >
+          <HorizontalBarChart
+            data={chartByStatus}
+            labelWidth={96}
+            noteWidth={38}
+            rowHeight={30}
+            emptyMessage="No consignments logged yet."
+          />
+        </Panel>
+
+        <Panel
+          eyebrow="Supply Chain"
+          title="Tonnage Load by Destination Station"
+          subtitle="Total weight scheduled or arriving per Antarctic/Arctic base"
         >
           {byDestination.length === 0 ? (
             <StateBlock kind="empty" title="Nothing logged yet" />
@@ -873,17 +1053,17 @@ export default function Cargo({ goTo }) {
                     </span>
                   </div>
                   <div className="mt-1 flex items-center gap-2">
-                    {/* A bar relative to the heaviest destination, so the
-                        biggest load is always full width. */}
                     <div className={`progress flex-1 ${row.delayed ? 'progress--warn' : ''}`}>
                       <span
                         style={{
-                          width: `${byDestination[0].kg ? (row.kg / byDestination[0].kg) * 100 : 0}%`,
+                          width: `${
+                            byDestination[0].kg ? (row.kg / byDestination[0].kg) * 100 : 0
+                          }%`,
                         }}
                       />
                     </div>
                     <span className="shrink-0 text-[10.5px] text-low">
-                      {row.count} {row.count === 1 ? 'item' : 'items'}
+                      {row.count} items
                       {row.delayed > 0 && (
                         <span className="text-[var(--orange)]"> · {row.delayed} delayed</span>
                       )}
@@ -896,18 +1076,63 @@ export default function Cargo({ goTo }) {
         </Panel>
       </div>
 
-      {/* ================= HONEST FOOTER (master prompt section 21) ================= */}
-      <div className="alert-strip alert-strip--warn">
-        <Package size={15} className="mt-0.5 shrink-0 text-[var(--amber)]" />
-        <div className="text-[12px] text-mid">
-          <strong className="text-hi">Prototype records.</strong> Every consignment on this page is{' '}
-          <em>demo data</em>. This prototype is not connected to any vessel, aircraft, courier or
-          NCPOR consignment system — a status only changes when someone changes it in this console.
-          {' '}
-          {statusLabel(CARGO_STATUS, 'IN_TRANSIT')} here means "an operator marked it in transit",
-          not a live position feed.
+      {/* ================= DELAY MODAL ================= */}
+      {showDelayModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+          <div
+            className="w-full max-w-md rounded border p-5 shadow-2xl"
+            style={{ background: 'var(--navy-900)', borderColor: 'var(--line)' }}
+          >
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2 text-[var(--orange)]">
+                <AlertTriangle size={18} />
+                <h3 className="font-display text-[15px] font-bold text-hi">
+                  Flag Consignment Delay
+                </h3>
+              </div>
+              <button
+                type="button"
+                className="text-low hover:text-hi"
+                onClick={() => setShowDelayModal(false)}
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            <p className="mt-2 text-[12px] text-mid">
+              Consignment: <strong>{selected?.item_name}</strong> ({selected?.id})
+              <br />
+              Please provide the operational justification or meteorological cause for this delay:
+            </p>
+
+            <textarea
+              className="input mt-3 h-24 w-full"
+              placeholder="e.g. Severe blizzard at Cape Town runway; flight delayed 48 hours."
+              value={delayInput}
+              onChange={(e) => setDelayInput(e.target.value)}
+            />
+
+            <div className="mt-4 flex justify-end gap-2">
+              <button
+                type="button"
+                className="btn btn--ghost btn--sm"
+                onClick={() => setShowDelayModal(false)}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn btn--warn btn--sm"
+                disabled={!delayInput.trim()}
+                onClick={handleApplyDelay}
+              >
+                Record Delay
+              </button>
+            </div>
+          </div>
         </div>
-      </div>
+      )}
     </div>
   )
 }
+

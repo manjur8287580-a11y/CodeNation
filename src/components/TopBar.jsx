@@ -11,6 +11,7 @@ import { useEffect, useState } from 'react'
 import { AlertTriangle, Menu } from 'lucide-react'
 import { formatUtcClock } from '../lib/format'
 import { useData } from '../store/DataContext'
+import OfflineIndicator from './OfflineIndicator'
 
 export default function TopBar({ title, blurb, onMenuClick, onAlertClick }) {
   const { stats } = useData()
@@ -44,6 +45,11 @@ export default function TopBar({ title, blurb, onMenuClick, onAlertClick }) {
         {blurb && <p className="page-blurb hidden truncate sm:block">{blurb}</p>}
       </div>
 
+      {/* Offline and data provenance indicator */}
+      <div className="hidden lg:block shrink-0">
+        <OfflineIndicator />
+      </div>
+
       {/* Alert pill. Only appears when there is genuinely something open. */}
       {stats.criticalAlerts > 0 && (
         <button
@@ -54,7 +60,7 @@ export default function TopBar({ title, blurb, onMenuClick, onAlertClick }) {
         >
           <AlertTriangle size={12} strokeWidth={2.25} className="pulse" />
           <span className="hidden sm:inline">
-            {stats.criticalAlerts} alert{stats.criticalAlerts === 1 ? '' : 's'}
+            {stats.criticalAlerts} critical alert{stats.criticalAlerts === 1 ? '' : 's'}
           </span>
           <span className="sm:hidden">{stats.criticalAlerts}</span>
         </button>

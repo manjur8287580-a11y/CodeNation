@@ -25,6 +25,7 @@ import {
   Package,
   Siren,
   Users,
+  Wrench,
 } from 'lucide-react'
 
 export const NAV_ITEMS = [
@@ -66,6 +67,14 @@ export const NAV_ITEMS = [
     title: 'Inventory Management',
     blurb: 'Station stock levels with automatic low-stock detection.',
     icon: Boxes,
+    group: 'Logistics',
+  },
+  {
+    id: 'assets',
+    label: 'Assets',
+    title: 'Asset & Machinery Management',
+    blurb: 'Power generation, vehicles, and critical equipment maintenance.',
+    icon: Wrench,
     group: 'Logistics',
   },
   {

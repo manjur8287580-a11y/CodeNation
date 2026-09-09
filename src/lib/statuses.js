@@ -33,10 +33,47 @@ export const PERSONNEL_STATUS = {
 /* ---------- CARGO ---------- */
 export const CARGO_STATUS = {
   PLANNED: { label: 'Planned', tone: 'muted' },
-  LOADED: { label: 'Loaded', tone: 'blue' },
+  PACKED: { label: 'Packed', tone: 'blue' },
+  DISPATCHED: { label: 'Dispatched', tone: 'info' },
+  IN_TRANSIT: { label: 'In Transit', tone: 'info' },
+  AT_HUB: { label: 'At Staging Hub', tone: 'blue' },
+  AT_STATION: { label: 'At Station', tone: 'warn' },
+  ARRIVED: { label: 'Arrived', tone: 'ok' },
+  DELIVERED: { label: 'Delivered', tone: 'ok' },
+  DELAYED: { label: 'Delayed', tone: 'alert' },
+}
+
+/* ---------- PERSONNEL MOVEMENT ---------- */
+export const MOVEMENT_STATUS = {
+  SCHEDULED: { label: 'Scheduled', tone: 'muted' },
   IN_TRANSIT: { label: 'In Transit', tone: 'info' },
   ARRIVED: { label: 'Arrived', tone: 'ok' },
-  DELAYED: { label: 'Delayed', tone: 'alert' },
+  CANCELLED: { label: 'Cancelled', tone: 'warn' },
+}
+
+/* ---------- ASSETS & EQUIPMENT ---------- */
+export const ASSET_STATUS = {
+  OPERATIONAL: { label: 'Operational', tone: 'ok' },
+  STANDBY: { label: 'Standby', tone: 'info' },
+  MAINTENANCE_DUE: { label: 'Service Due', tone: 'warn' },
+  MAINTENANCE_OVERDUE: { label: 'Service Overdue', tone: 'critical' },
+  OUT_OF_SERVICE: { label: 'Out of Service', tone: 'critical' },
+}
+
+export const ASSET_TYPE = {
+  POWER: { label: 'Power Generation' },
+  VEHICLE: { label: 'Traverse Vehicle' },
+  COMMS: { label: 'Communications' },
+  SCIENCE: { label: 'Scientific Equipment' },
+  UTILITY: { label: 'Station Utility' },
+}
+
+/* ---------- MISSION READINESS ---------- */
+export const READINESS_STATUS = {
+  READY: { label: 'Mission Ready', tone: 'ok' },
+  CAUTION: { label: 'Caution', tone: 'warn' },
+  AT_RISK: { label: 'At Risk', tone: 'alert' },
+  NOT_READY: { label: 'Not Ready', tone: 'critical' },
 }
 
 export const PRIORITY = {

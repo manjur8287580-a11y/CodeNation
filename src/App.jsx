@@ -31,15 +31,17 @@ import { findNavItem } from './lib/navigation'
 import { useAuth } from './store/AuthContext'
 import { useData } from './store/DataContext'
 
-import Login from './pages/Login'
+import Entry from './pages/Entry'
 import Dashboard from './pages/Dashboard'
 import Expeditions from './pages/Expeditions'
 import Personnel from './pages/Personnel'
 import Cargo from './pages/Cargo'
 import Inventory from './pages/Inventory'
+import Assets from './pages/Assets'
 import MapView from './pages/MapView'
 import Weather from './pages/Weather'
 import Emergency from './pages/Emergency'
+import DemoScenarioBar from './components/DemoScenarioBar'
 
 export default function App() {
   /* Who is signed in, and what they may change. */
@@ -68,9 +70,10 @@ export default function App() {
 
   const nav = findNavItem(view)
 
-  /* THE GATE. Nobody signed in means the sign-in screen and nothing else —
-     no sidebar, no top bar, no data pages mounted behind it. */
-  if (!user) return <Login />
+  /* THE GATE. Nobody signed in means the front page — the Field
+     Cartography design with the sign-in card folded into it — and nothing
+     else: no sidebar, no top bar, no data pages mounted behind it. */
+  if (!user) return <Entry />
 
   /* Pick the page component for the current view. Every page receives
      goTo so it can link elsewhere in the console. */
@@ -86,6 +89,8 @@ export default function App() {
         return <Cargo goTo={goTo} />
       case 'inventory':
         return <Inventory goTo={goTo} />
+      case 'assets':
+        return <Assets goTo={goTo} />
       case 'map':
         return <MapView goTo={goTo} />
       case 'weather':
@@ -190,6 +195,8 @@ export default function App() {
         )}
 
         <main className="flex-1 px-4 py-5 sm:px-6 sm:py-6">
+          <DemoScenarioBar />
+
           {/* key={view} restarts the error boundary when you navigate, so
               one broken page does not stay broken forever. */}
           <ErrorBoundary key={view} onReset={() => goTo('dashboard')}>

@@ -35,13 +35,15 @@ export default function Sidebar({ view, onNavigate, open, onClose }) {
   /* Live counts, calculated — never stored. */
   const counts = {
     emergency: stats.emergenciesOpen,
-    inventory: stats.lowStockCount,
+    inventory: stats.criticalStockoutCount || stats.lowStockCount,
     cargo: stats.cargoDelayed,
+    assets: stats.assetsOverdueMaintenance || stats.assetsDueSoonMaintenance,
   }
   const countTone = {
     emergency: 'alert',
-    inventory: 'warn',
+    inventory: stats.criticalStockoutCount > 0 ? 'alert' : 'warn',
     cargo: 'warn',
+    assets: stats.assetsOverdueMaintenance > 0 ? 'alert' : 'warn',
   }
 
   return (
