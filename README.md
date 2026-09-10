@@ -2,7 +2,7 @@
 
 **Integrated Polar Expedition Logistics & Asset Management System**
 
-Smart India Hackathon 2026 · Problem Statement **26062**
+
 Ministry of Earth Sciences (MoES) · National Centre for Polar and Ocean Research (NCPOR)
 Category: Software
 
@@ -419,7 +419,7 @@ Honest about what a production build would need next:
 
 ## Credits
 
-Built for Smart India Hackathon 2026, Problem Statement 26062, for the Ministry of Earth
+Built for  BUILD WITH BHaRAT 2.0 Hackathon 2026, , for the Ministry of Earth
 Sciences and NCPOR. All personnel names, expedition names and incident details are
 fictional. Station names and coordinates are real Indian polar research facilities;
 the positions shown in the app are simulated demo values, not live feeds.
