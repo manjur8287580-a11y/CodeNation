@@ -73,7 +73,7 @@ export default function Expeditions({ goTo, viewParams }) {
   /* Which expedition's details are open on the right. Defaults to the
      first one so the panel is never empty when the page loads. */
   const [selectedId, setSelectedId] = useState(
-    () => viewParams?.expeditionId || expeditions[0]?.id ?? null
+    () => (viewParams?.expeditionId || expeditions[0]?.id) ?? null
   )
 
   const [drawerExpedition, setDrawerExpedition] = useState(null)
